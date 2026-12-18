@@ -11,3 +11,13 @@ test('Telegram sends one escaped plain-text message', async () => {
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].body, {chat_id: '123', text: 'Follow <error>'});
 });
+
+test('Telegram validates bot and chat credentials without sending a message', async () => {
+  const methods = [];
+  const {TelegramClient} = require('../src/integrations/telegram');
+  const client = new TelegramClient({botToken: 'secret', chatId: '123', timeoutMs: 1000,
+    fetcher: async url => { methods.push(new URL(url).pathname.split('/').pop());
+      return {ok: true, json: async () => ({ok: true, result: {id: 1}})}; }});
+  assert.deepEqual(await client.check(), {bot: true, chat: true});
+  assert.deepEqual(methods, ['getMe', 'getChat']);
+});
