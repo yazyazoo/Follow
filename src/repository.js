@@ -310,6 +310,31 @@ class FollowRepository {
     return mapRow(row);
   }
 
+  async scheduleNextSiteCheck(rootWorkflowId, {checkedAt, nextCheckAt}) {
+    const {rows: [row]} = await this.db.query(`
+      UPDATE follow_runs SET last_site_check_at = $2, next_site_check_at = $3,
+        last_error = NULL
+      WHERE root_workflow_id = $1 AND run_number = 1 AND follow_enabled = TRUE
+        AND status = 'active'
+      RETURNING *
+    `, [workflowId(rootWorkflowId), date(checkedAt), date(nextCheckAt)]);
+    if (!row) fail('follow_not_found');
+    return mapRow(row);
+  }
+
+  async markEmbyWaiting(rootWorkflowId, {coverage, checkedAt, nextCheckAt}) {
+    const {rows: [row]} = await this.db.query(`
+      UPDATE follow_runs SET last_emby_check_at = $2, next_emby_check_at = $3,
+        emby_coverage = $4::jsonb, last_error = NULL
+      WHERE root_workflow_id = $1 AND run_number = 1 AND follow_enabled = TRUE
+        AND status = 'waiting_emby'
+      RETURNING *
+    `, [workflowId(rootWorkflowId), date(checkedAt), date(nextCheckAt),
+      JSON.stringify(jsonObject(coverage, 'invalid_emby_coverage'))]);
+    if (!row) fail('follow_not_found');
+    return mapRow(row);
+  }
+
   async markActive(rootWorkflowId, {coverage, checkedAt, nextCheckAt}) {
     const {rows: [row]} = await this.db.query(`
       UPDATE follow_runs SET status = 'active', next_site_check_at = $3,

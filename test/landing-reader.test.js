@@ -54,6 +54,8 @@ test('reader reports attempts actually made and the failing stage', async () => 
   const {createLandingReader} = require('../src/browser/landing-reader');
   const result = await createLandingReader(setup.value).readLanding(input);
   assert.equal(result.code, 'landing_unavailable');
+  assert.equal(result.attempts, 1);
+  assert.deepEqual(result.diagnostic, {stage: 'login', name: 'Error', message: 'login exploded'});
   const failure = setup.logs.find(entry => entry.level === 'error');
   assert.equal(failure.context.attempts, 1);
   assert.equal(failure.context.stage, 'login');

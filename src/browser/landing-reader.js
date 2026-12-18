@@ -23,6 +23,16 @@ function retryable(code) {
     || /^landing_http_/.test(code);
 }
 
+function diagnostic(error) {
+  if (!error) return undefined;
+  const raw = String(error.message || error).split(/\b(?:Browser logs|Call log):/i, 1)[0]
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 512);
+  const result = {stage: error.followStage || 'validation', name: error.name || 'Error',
+    message: raw || 'Errore senza dettaglio'};
+  if (/ProcessSingleton|profile (?:directory )?already in use/i.test(raw)) result.code = 'PROFILE_IN_USE';
+  return result;
+}
+
 function checkResponse(response) {
   if (response?.ok()) return;
   const status = response?.status?.();
@@ -146,7 +156,7 @@ function createLandingReader(options) {
         code: outcome.code,
         stage: lastError?.followStage || 'validation'
       });
-      return outcome;
+      return {...outcome, attempts: attemptsMade, diagnostic: diagnostic(lastError)};
     },
     async probe(siteId, lastUnlockedUrl, deliveryType, sourceVariantKey) {
       try {

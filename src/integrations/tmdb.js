@@ -8,9 +8,10 @@ class TmdbClient {
 
   async getSeasonEpisodeCount({tmdbId, seasonNumber}) {
     const url = new URL(`/3/tv/${tmdbId}/season/${seasonNumber}`, this.baseUrl);
+    url.searchParams.set('api_key', this.token);
     let response;
     try {
-      response = await this.fetcher(url, {headers: {authorization: `Bearer ${this.token}`},
+      response = await this.fetcher(url, {headers: {},
         signal: AbortSignal.timeout(this.timeoutMs)});
     } catch {
       throw new Error('tmdb_unavailable');
