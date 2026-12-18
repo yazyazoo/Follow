@@ -1,0 +1,63 @@
+const express = require('express');
+const {isWorkflowId} = require('../domain/workflow-packages');
+
+function iso(value) { return value ? new Date(value).toISOString() : null; }
+function dto(root, runs) {
+  const registration = root.registration || {};
+  return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
+    seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
+    nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
+    embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
+    episodeSchedule: root.episodeSchedule || [],
+    sources: (registration.versions || []).map(version => ({quality: version.quality,
+      videoCodec: version.videoCodec || null, siteId: version.siteId, articleUrl: version.articleUrl,
+      landingUrl: version.deliveryPath?.lastUnlockedUrl || version.landingUrl})),
+    runs: runs.map(run => ({runNumber: run.runNumber, workflowId: run.workflowId,
+      rarCount: Array.isArray(run.rarLinks) ? run.rarLinks.length : 0, startedAt: iso(run.startedAt)}))};
+}
+
+function createWebuiRouter({repository, orchestrator}) {
+  const router = express.Router();
+  router.use(express.json({limit: '32kb'}));
+  router.get('/follows', async (req, res, next) => {
+    try { const roots = await repository.listRoots();
+      res.json(await Promise.all(roots.map(async root => dto(root, await repository.listRuns(root.rootWorkflowId))))); }
+    catch (error) { next(error); }
+  });
+  function mutation(req, res, next) {
+    if (req.get('x-requested-with') !== 'XMLHttpRequest') {
+      return res.status(403).json({error: 'follow_request_forbidden'});
+    }
+    if (!isWorkflowId(req.params.rootWorkflowId)) return res.status(404).json({error: 'follow_not_found'});
+    next();
+  }
+  router.patch('/follows/:rootWorkflowId', mutation, async (req, res, next) => {
+    try {
+      if (!req.body || Object.keys(req.body).length !== 1 || typeof req.body.follow_enabled !== 'boolean') {
+        return res.status(400).json({error: 'invalid_request'});
+      }
+      const root = await repository.setEnabled(req.params.rootWorkflowId, req.body.follow_enabled);
+      if (!root) return res.status(404).json({error: 'follow_not_found'});
+      res.json({rootWorkflowId: root.rootWorkflowId, followEnabled: root.followEnabled});
+    } catch (error) { next(error); }
+  });
+  for (const [path, method] of Object.entries({
+    'check-sites': 'checkSites', 'check-emby': 'checkEmby', 'update-calendar': 'updateCalendar'
+  })) router.post(`/follows/:rootWorkflowId/${path}`, mutation, async (req, res, next) => {
+    try {
+      const result = await orchestrator[method](req.params.rootWorkflowId);
+      if (result === 'busy') return res.status(409).json({error: 'follow_busy'});
+      res.json({result});
+    } catch (error) { next(error); }
+  });
+  router.post('/follows/:rootWorkflowId/resume', mutation, async (req, res, next) => {
+    try {
+      const result = await orchestrator.resume(req.params.rootWorkflowId, req.body?.state);
+      if (result === 'busy') return res.status(409).json({error: 'follow_busy'});
+      res.json({result});
+    } catch (error) { next(error); }
+  });
+  return router;
+}
+
+module.exports = {createWebuiRouter, followDto: dto};

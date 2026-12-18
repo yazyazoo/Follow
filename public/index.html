@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Follow</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><h1>Follow</h1><p>Monitoraggio sorgenti ed Emby</p></header>
+  <main id="follows" aria-live="polite">Caricamento…</main>
+  <template id="follow-template">
+    <article>
+      <h2></h2><p class="state"></p><dl></dl>
+      <section><h3>Sorgenti</h3><ul class="sources"></ul></section>
+      <section><h3>Run</h3><ul class="runs"></ul></section>
+      <section><h3>Calendario JustWatch</h3><ul class="calendar"></ul></section>
+      <nav class="actions" aria-label="Azioni Follow">
+        <button data-action="check-sites">Controlla siti</button>
+        <button data-action="check-emby">Controlla Emby</button>
+        <button data-action="update-calendar">Aggiorna calendario</button>
+        <button data-action="resume" data-state="active">Riprendi siti</button>
+        <button data-action="resume" data-state="waiting_emby">Riprendi Emby</button>
+        <button data-action="toggle"></button>
+      </nav>
+      <pre class="error" hidden></pre>
+    </article>
+  </template>
+  <script src="/app.js" defer></script>
+</body>
+</html>
