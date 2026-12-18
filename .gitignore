@@ -1,0 +1,5 @@
+node_modules/
+.superpowers/
+*.log
+config/tcs-follow.env
+config/tcs-follow-sites.credentials.json
