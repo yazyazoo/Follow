@@ -1,0 +1,146 @@
+const assert = require('node:assert/strict');
+const {after, before, test} = require('node:test');
+const {createDatabase} = require('../src/db');
+const {FollowRepository} = require('../src/repository');
+const {databaseUrl, resetDatabase} = require('./postgres-helper');
+
+const NOW = new Date('2026-12-18T12:00:00.000Z');
+let db;
+let repository;
+
+function registration(id, overrides = {}) {
+  const submittedEpisodes = overrides.submittedEpisodes;
+  const body = {
+    schemaVersion: 1,
+    tmdbId: 328853,
+    seasonNumber: 1,
+    title: 'Simple Follow',
+    rootWorkflowId: id,
+    selectedQualities: ['2160p', '1080p'],
+    versions: [
+      {quality: '2160p', sourceVariantKey: 'uhd', landingUrl: 'https://source.example/uhd'},
+      {quality: '1080p', sourceVariantKey: 'fhd', landingUrl: 'https://source.example/fhd'}
+    ]
+  };
+  if (submittedEpisodes !== undefined) body.submittedEpisodes = submittedEpisodes;
+  return {
+    rootWorkflowId: id,
+    workflowId: id,
+    tmdbId: 328853,
+    seasonNumber: 1,
+    rarLinks: [`https://files.example/${id}-initial.rar`],
+    registration: body,
+    startedAt: new Date('2026-12-18T11:00:00.000Z')
+  };
+}
+
+before(async () => {
+  await resetDatabase();
+  db = createDatabase({url: databaseUrl});
+  repository = new FollowRepository({db, now: () => NOW, siteScanIntervalHours: 6});
+});
+
+after(async () => db?.close());
+
+test('registration is idempotent and selects the initial state from submittedEpisodes', async () => {
+  const input = registration('root-initial', {submittedEpisodes: [0, 1, 2]});
+  const first = await repository.register(input);
+  const duplicate = await repository.register(input);
+
+  assert.equal(first.created, true);
+  assert.equal(duplicate.created, false);
+  assert.equal(first.root.status, 'waiting_emby');
+  assert.equal(first.root.nextEmbyCheckAt.toISOString(), NOW.toISOString());
+  assert.deepEqual(first.root.expectedRunEpisodes, [0, 1, 2]);
+  assert.equal(first.root.nextSiteCheckAt, null);
+  await assert.rejects(repository.register({...input, registration: {...input.registration, title: 'Changed'}}),
+    {code: 'registration_conflict'});
+
+  const historical = await repository.register(registration('root-historical'));
+  assert.equal(historical.root.status, 'active');
+  assert.equal(historical.root.nextSiteCheckAt.toISOString(), '2026-12-18T18:00:00.000Z');
+  assert.equal(historical.root.nextEmbyCheckAt, null);
+});
+
+test('child runs are numbered and their RAR links form the consumed set', async () => {
+  await repository.register(registration('root-runs'));
+  const second = await repository.appendRun({
+    rootWorkflowId: 'root-runs', workflowId: 'run-2',
+    rarLinks: ['https://files.example/new-2.rar'], startedAt: new Date('2026-12-18T12:05:00.000Z')
+  });
+  const third = await repository.appendRun({
+    rootWorkflowId: 'root-runs', workflowId: 'run-3',
+    rarLinks: ['https://files.example/new-3.rar'], startedAt: new Date('2026-12-18T12:10:00.000Z')
+  });
+
+  assert.equal(second.runNumber, 2);
+  assert.equal(third.runNumber, 3);
+  assert.deepEqual((await repository.listRuns('root-runs')).map(run => run.workflowId), ['run-2', 'run-3']);
+  assert.deepEqual(await repository.listConsumedLinks('root-runs'), [
+    'https://files.example/new-2.rar',
+    'https://files.example/new-3.rar',
+    'https://files.example/root-runs-initial.rar'
+  ]);
+  await assert.rejects(repository.appendRun({
+    rootWorkflowId: 'root-runs', workflowId: 'run-overlap',
+    rarLinks: ['https://files.example/new-2.rar'], startedAt: NOW
+  }), {code: 'links_already_consumed'});
+});
+
+test('state transitions drive due lists while calendar updates stay informational', async () => {
+  await repository.register(registration('root-state'));
+  assert.deepEqual((await repository.listDueSites(new Date('2026-12-18T18:00:00.000Z')))
+    .map(root => root.rootWorkflowId), ['root-historical', 'root-runs', 'root-state']);
+
+  await repository.markWaitingEmby('root-state', {
+    baseline: {'2160p': [1], '1080p': [1]},
+    checkedAt: NOW,
+    nextCheckAt: new Date('2026-12-18T12:05:00.000Z')
+  });
+  assert.deepEqual((await repository.listDueEmby(new Date('2026-12-18T12:05:00.000Z')))
+    .map(root => root.rootWorkflowId), ['root-initial', 'root-state']);
+
+  const beforeCalendar = await repository.getRoot('root-state');
+  const scheduled = await repository.updateEpisodeSchedule('root-state', {
+    schedule: [{episodeNumber: 2, date: '2026-12-25'}],
+    checkedAt: NOW,
+    nextCheckAt: new Date('2026-12-19T12:00:00.000Z')
+  });
+  assert.equal(scheduled.status, 'waiting_emby');
+  assert.equal(scheduled.nextEmbyCheckAt.toISOString(), beforeCalendar.nextEmbyCheckAt.toISOString());
+  assert.deepEqual(scheduled.episodeSchedule, [{episodeNumber: 2, date: '2026-12-25'}]);
+
+  await repository.markActive('root-state', {
+    coverage: {'2160p': [1, 2], '1080p': [1, 2]},
+    checkedAt: new Date('2026-12-18T12:06:00.000Z'),
+    nextCheckAt: new Date('2026-12-18T18:06:00.000Z')
+  });
+  const failed = await repository.markError('root-state', {
+    phase: 'scan', detail: 'site unavailable', at: new Date('2026-12-18T18:07:00.000Z')
+  });
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.nextSiteCheckAt, null);
+  assert.equal(failed.nextCalendarCheckAt, null);
+  assert.equal((await repository.listCalendarDue(new Date('2026-12-20T00:00:00.000Z')))
+    .some(root => root.rootWorkflowId === 'root-state'), false);
+
+  const resumed = await repository.resume('root-state', 'waiting_emby');
+  assert.equal(resumed.status, 'waiting_emby');
+  assert.equal(resumed.nextEmbyCheckAt.toISOString(), NOW.toISOString());
+  await repository.complete('root-state', {
+    coverage: {'2160p': [1, 2], '1080p': [1, 2]}, totalEpisodes: 2, at: NOW
+  });
+  assert.equal((await repository.listDueEmby(new Date('2026-12-20T00:00:00.000Z')))
+    .some(root => root.rootWorkflowId === 'root-state'), false);
+  assert.equal(await repository.purge('root-state'), 1);
+  assert.equal(await repository.getRoot('root-state'), null);
+});
+
+test('landing update changes only the selected source variant', async () => {
+  await repository.register(registration('root-landing'));
+  const updated = await repository.updateLanding('root-landing', {
+    sourceVariantKey: 'uhd', quality: '2160p', type: 'controlc', url: 'https://controlc.com/new'
+  });
+  assert.equal(updated.registration.versions[0].landingUrl, 'https://controlc.com/new');
+  assert.equal(updated.registration.versions[1].landingUrl, 'https://source.example/fhd');
+});

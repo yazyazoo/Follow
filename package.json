@@ -6,7 +6,7 @@
   "main": "src/server.js",
   "type": "commonjs",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:postgres": "node --test --test-concurrency=1 test/schema.test.js test/repository.test.js",
     "db:migrate": "node-pg-migrate up -m db/migrations -d DATABASE_URL",
     "db:migrate:down": "node-pg-migrate down -m db/migrations -d DATABASE_URL",
