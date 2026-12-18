@@ -1,0 +1,165 @@
+const {loadCredentials, siteAccount} = require('./credentials');
+const {createSessionManager, ReaderFailure, isTemporaryBrowserError} = require('./session-manager');
+const {hasChallenge, isArchiveUrl, readLinks} = require('../sites/adapter');
+const {isAllowedUrl, navigationOrigins} = require('../domain/delivery-origins');
+
+function publicUrl(value) {
+  try {
+    const url = new URL(value);
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !isArchiveUrl(url)) return url;
+  } catch {}
+  throw new ReaderFailure('invalid_landing');
+}
+
+function failureOutcome(error) {
+  const code = error instanceof ReaderFailure ? error.code
+    : (isTemporaryBrowserError(error) ? 'landing_temporarily_unavailable' : 'landing_unavailable');
+  return {status: 'manual_action_required', code};
+}
+
+function retryable(code) {
+  return code === 'landing_temporarily_unavailable' || code === 'article_read_timeout'
+    || code === 'article_links_not_visible' || code === 'collector_no_archives'
+    || /^landing_http_/.test(code);
+}
+
+function checkResponse(response) {
+  if (response?.ok()) return;
+  const status = response?.status?.();
+  if (status === 429 || (status >= 500 && status <= 599)) {
+    throw new ReaderFailure('landing_temporarily_unavailable');
+  }
+  throw new ReaderFailure(`landing_http_${status || 'unknown'}`);
+}
+
+function createLandingReader(options) {
+  const withSession = options.sessionManager || createSessionManager(options);
+  const sites = options.sites;
+  const accounts = options.accounts || loadCredentials(options.credentialsFile);
+  const {attempts, attemptTimeoutMs, logger} = options;
+
+  function prepare(input, probing) {
+    const adapter = sites.get(input.siteId);
+    const account = adapter && siteAccount(accounts, adapter, probing);
+    if (!account) throw new ReaderFailure('site_unavailable');
+    const deliveryType = input.deliveryPath?.type;
+    if ((!probing || deliveryType !== undefined) && !['direct', 'lficrypt', 'controlc'].includes(deliveryType)) {
+      throw new ReaderFailure('invalid_delivery_type');
+    }
+    if ((!probing || deliveryType === 'direct')
+      && (typeof input.sourceVariantKey !== 'string' || !input.sourceVariantKey.trim())) {
+      throw new ReaderFailure('invalid_selection');
+    }
+    if (!probing && !['1080p', '2160p'].includes(input.quality)) throw new ReaderFailure('invalid_selection');
+    const article = publicUrl(input.articleUrl || input.deliveryPath?.lastUnlockedUrl);
+    const target = publicUrl(input.deliveryPath?.lastUnlockedUrl);
+    const allowedOrigins = navigationOrigins(deliveryType, account.origins);
+    if (!account.origins.includes(article.origin)
+      || (deliveryType === 'direct' && article.href !== target.href)
+      || !isAllowedUrl(target.href, allowedOrigins)) throw new ReaderFailure('invalid_landing');
+    return {account, adapter, siteId: input.siteId, article, target, deliveryType, allowedOrigins,
+      selection: {sourceVariantKey: input.sourceVariantKey, quality: input.quality}};
+  }
+
+  async function read(request) {
+    let stage = 'launch';
+    try {
+      return await withSession(request.siteId, request.account.login.identifier, async page => {
+        const guard = async route => {
+          const browserRequest = route.request();
+          if (browserRequest.isNavigationRequest() && browserRequest.frame() === page.mainFrame()
+            && !isAllowedUrl(browserRequest.url(), request.allowedOrigins)) return route.abort();
+          return route.continue();
+        };
+        await page.route('**/*', guard);
+        try {
+          const operation = async () => {
+            stage = 'login';
+            await request.adapter.login(page, request.account, request.article.origin, false);
+            stage = 'navigation';
+            const response = await page.goto(request.article.href, {waitUntil: 'domcontentloaded'});
+            if (page.url() !== request.article.href) throw new ReaderFailure('landing_redirected');
+            if (await page.evaluate(hasChallenge, true)) throw new ReaderFailure('landing_challenge');
+            checkResponse(response);
+            stage = 'parsing';
+            const root = await request.adapter.readArticle(page, request.selection, {allowThanks: false});
+            if (request.deliveryType === 'direct' || request.deliveryType === undefined) {
+              const found = request.adapter.readLinks
+                ? await request.adapter.readLinks(page, root, request.selection)
+                : await readLinks(root, request.adapter.lockSelector);
+              if (!found.length) throw new ReaderFailure('article_links_not_visible');
+              return {links: found};
+            }
+            const current = await request.adapter.readCollectorUrl(page, request.selection, request.deliveryType);
+            if (!current) throw new ReaderFailure('collector_not_found');
+            const collector = publicUrl(current);
+            if (!isAllowedUrl(collector.href, request.allowedOrigins)) throw new ReaderFailure('invalid_landing');
+            stage = 'navigation';
+            const collectorResponse = await page.goto(collector.href, {waitUntil: 'domcontentloaded'});
+            checkResponse(collectorResponse);
+            stage = 'parsing';
+            const found = await readLinks(page.locator('body'));
+            if (!found.length) throw new ReaderFailure('collector_no_archives');
+            return {links: found, landingUrl: collector.href, landingChanged: collector.href !== request.target.href};
+          };
+          let timer;
+          try {
+            return await Promise.race([operation(), new Promise((resolve, reject) => {
+              timer = setTimeout(() => reject(new ReaderFailure('article_read_timeout')), attemptTimeoutMs);
+            })]);
+          } finally {
+            clearTimeout(timer);
+          }
+        } finally {
+          await page.unroute('**/*', guard);
+        }
+      });
+    } catch (error) {
+      if (error && typeof error === 'object' && !error.followStage) error.followStage = stage;
+      throw error;
+    }
+  }
+
+  return {
+    async readLanding(input) {
+      let lastError;
+      let attemptsMade = 0;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        attemptsMade = attempt;
+        try {
+          const result = await read(prepare(input, false));
+          logger.info('landing_read', {siteId: input.siteId, attempt, links: result.links.length});
+          return result;
+        } catch (error) {
+          lastError = error;
+          const outcome = failureOutcome(error);
+          logger.warn('landing_attempt_failed', {
+            siteId: input.siteId, attempt, code: outcome.code, stage: error.followStage || 'validation'
+          });
+          if (!retryable(outcome.code)) break;
+        }
+      }
+      const outcome = failureOutcome(lastError);
+      logger.error('landing_read_failed', {
+        siteId: input.siteId,
+        attempts: attemptsMade,
+        code: outcome.code,
+        stage: lastError?.followStage || 'validation'
+      });
+      return outcome;
+    },
+    async probe(siteId, lastUnlockedUrl, deliveryType, sourceVariantKey) {
+      try {
+        const request = prepare({siteId, sourceVariantKey,
+          deliveryPath: {type: deliveryType, lastUnlockedUrl}}, true);
+        await read(request);
+        await read(request);
+        return {compatible: true};
+      } catch (error) {
+        return {compatible: false, code: failureOutcome(error).code};
+      }
+    }
+  };
+}
+
+module.exports = {createLandingReader};
