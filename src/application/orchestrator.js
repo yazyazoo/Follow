@@ -40,6 +40,7 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
   }
 
   return {
+    isBusy(rootWorkflowId) { return busyRoots.has(rootWorkflowId); },
     async checkSites(rootWorkflowId) {
       return exclusive(rootWorkflowId, ['active'], async root => {
         const checkedAt = now();

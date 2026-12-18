@@ -44,12 +44,16 @@ function createFollowsRouter({apiToken, repository, orchestrator, notify = async
       || typeof req.body.follow_enabled !== 'boolean') {
       throw new RequestError('PATCH accepts only follow_enabled', 'invalid_request');
     }
-    const root = await repository.setEnabled(id(req.params.rootWorkflowId), req.body.follow_enabled);
+    const rootWorkflowId = id(req.params.rootWorkflowId);
+    if (orchestrator.isBusy?.(rootWorkflowId)) return res.status(409).json({error: 'follow_busy'});
+    const root = await repository.setEnabled(rootWorkflowId, req.body.follow_enabled);
     if (!root) throw new RequestError('Follow root was not found', 'follow_not_found');
     res.json(state(root));
   }));
   router.delete('/follows/:rootWorkflowId', route(async (req, res) => {
-    if (!await repository.purge(id(req.params.rootWorkflowId))) {
+    const rootWorkflowId = id(req.params.rootWorkflowId);
+    if (orchestrator.isBusy?.(rootWorkflowId)) return res.status(409).json({error: 'follow_busy'});
+    if (!await repository.purge(rootWorkflowId)) {
       throw new RequestError('Follow root was not found', 'follow_not_found');
     }
     res.status(204).end();
@@ -62,7 +66,10 @@ function createFollowsRouter({apiToken, repository, orchestrator, notify = async
       res.json({rootWorkflowId: req.params.rootWorkflowId, result});
     }));
   router.post('/follows/:rootWorkflowId/resume', route(async (req, res) => {
-    const result = await orchestrator.resume(id(req.params.rootWorkflowId), req.body?.state);
+    if (!['active', 'waiting_emby'].includes(req.body?.state)) {
+      throw new RequestError('resume state must be active or waiting_emby', 'invalid_request');
+    }
+    const result = await orchestrator.resume(id(req.params.rootWorkflowId), req.body.state);
     if (result === 'busy') return res.status(409).json({error: 'follow_busy'});
     res.json({rootWorkflowId: req.params.rootWorkflowId, result});
   }));

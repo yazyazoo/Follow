@@ -4,6 +4,7 @@ const {createDatabase} = require('./db');
 const {FollowRepository} = require('./repository');
 const {adapters} = require('./sites/registry');
 const {createLandingReader} = require('./browser/landing-reader');
+const {browserEnvironment} = require('./browser/runtime-env');
 const {TaskflowClient} = require('./integrations/taskflow');
 const {EmbyClient} = require('./integrations/emby');
 const {TmdbClient} = require('./integrations/tmdb');
@@ -27,7 +28,9 @@ function buildRuntime(config = loadConfig()) {
     executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,
     profileDir: config.browser.profileDir, launchTimeoutMs: config.browser.launchTimeoutMs,
     actionTimeoutMs: config.browser.actionTimeoutMs,
-    navigationTimeoutMs: config.browser.navigationTimeoutMs, logger});
+    navigationTimeoutMs: config.browser.navigationTimeoutMs,
+    environment: browserEnvironment({runtimeDir: config.browser.runtimeDir, arch: process.arch,
+      baseEnv: config.browser.environment}), logger});
   const taskflow = new TaskflowClient({baseUrl: config.taskflow.baseUrl,
     token: config.taskflow.adminToken, timeoutMs: config.taskflow.timeoutMs});
   const emby = new EmbyClient({baseUrl: config.emby.baseUrl,

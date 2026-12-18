@@ -8,8 +8,8 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:postgres": "node --test --test-concurrency=1 test/schema.test.js test/repository.test.js",
-    "db:migrate": "node-pg-migrate up -m db/migrations -d DATABASE_URL",
-    "db:migrate:down": "node-pg-migrate down -m db/migrations -d DATABASE_URL",
+    "db:migrate": "node --env-file=config/tcs-follow.env node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m db/migrations -d DATABASE_URL",
+    "db:migrate:down": "node --env-file=config/tcs-follow.env node_modules/node-pg-migrate/bin/node-pg-migrate.js down -m db/migrations -d DATABASE_URL",
     "smoke:real": "node --env-file=config/tcs-follow.env scripts/real-readonly-smoke.js",
     "start": "node --env-file=config/tcs-follow.env src/server.js"
   },

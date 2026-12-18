@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const {formatFollowCompleted, formatFollowFailure, formatFollowRunStarted} =
+const {formatFollowActivated, formatFollowCompleted, formatFollowFailure, formatFollowRunStarted} =
   require('../src/application/notifications');
 
 const root = {
@@ -38,6 +38,11 @@ test('keeps the approved TCS Follow failure notification schema', () => {
   ].join('\n'));
 });
 
+test('activation waits for Emby instead of claiming acquisition', () => {
+  assert.match(formatFollowActivated({root}),
+    /Stato: registrazione ricevuta; in attesa della verifica Emby$/);
+});
+
 test('run notification preserves the schema without deriving episodes from RAR names', () => {
   const message = formatFollowRunStarted({root, run: {runNumber: 2, workflowId: '8248000',
     rarLinks: ['https://archive.example/Show.S02E03.part1.rar']},
@@ -51,7 +56,7 @@ test('run notification preserves the schema without deriving episodes from RAR n
     'Landing: https://hditaliabits.online/595705-carl-hiaasens-bad-monkey.html',
     'Workflow: 8248000',
     'Nuovi archivi: 1',
-    'Stato: episodi acquisiti; in attesa delle prossime uscite italiane'
+    'Stato: workflow avviato; in attesa della verifica Emby'
   ].join('\n'));
   assert.doesNotMatch(message, /Episodi:/);
 });
@@ -62,6 +67,6 @@ test('completion notification keeps the approved healthy schema', () => {
     'Serie: Carl Hiaasen’s Bad Monkey — Stagione 2',
     'Episodi verificati in Emby: 10',
     'Qualità complete: 1080p HEVC',
-    'Stato: stagione completata e Follow rimosso'
+    'Stato: stagione completata; Follow conservato nello storico'
   ].join('\n'));
 });

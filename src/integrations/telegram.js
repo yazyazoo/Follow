@@ -11,7 +11,8 @@ class TelegramClient {
     let response;
     try {
       response = await this.fetcher(this.url, {method: 'POST', headers: {'content-type': 'application/json'},
-        body: JSON.stringify({chat_id: this.chatId, text: String(message)}),
+        body: JSON.stringify({chat_id: this.chatId, text: String(message), parse_mode: 'HTML',
+          disable_web_page_preview: false, disable_notification: false}),
         signal: AbortSignal.timeout(this.timeoutMs)});
     } catch {
       throw new Error('telegram_unavailable');

@@ -95,6 +95,13 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function browserEnvironment(env) {
+  const allowed = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL',
+    'XDG_RUNTIME_DIR', 'LD_LIBRARY_PATH'];
+  return Object.fromEntries(allowed.flatMap(name =>
+    typeof env[name] === 'string' && env[name] ? [[name, env[name]]] : []));
+}
+
 function loadConfig(env = process.env) {
   const config = {
     server: {
@@ -123,7 +130,8 @@ function loadConfig(env = process.env) {
       navigationTimeoutMs: integer(env, 'FOLLOW_BROWSER_NAVIGATION_TIMEOUT_MS'),
       privateLibrariesTimeoutMs: integer(env, 'FOLLOW_PRIVATE_LIBRARIES_TIMEOUT_MS'),
       attempts: integer(env, 'FOLLOW_LANDING_ATTEMPTS'),
-      attemptTimeoutMs: integer(env, 'FOLLOW_LANDING_ATTEMPT_TIMEOUT_MS')
+      attemptTimeoutMs: integer(env, 'FOLLOW_LANDING_ATTEMPT_TIMEOUT_MS'),
+      environment: browserEnvironment(env)
     },
     sites: {credentialsFile: absolutePath(env, 'FOLLOW_SITES_CREDENTIALS_FILE')},
     taskflow: {

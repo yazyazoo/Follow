@@ -78,9 +78,11 @@ test('a concurrent operation on the same root returns busy', async () => {
   const f = fixture({scanner: {async scanSources() { await new Promise(resolve => { release = resolve; }); return null; }}});
   const first = f.orchestrator.checkSites('root-1');
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.orchestrator.isBusy('root-1'), true);
   assert.equal(await f.orchestrator.checkSites('root-1'), 'busy');
   release();
   await first;
+  assert.equal(f.orchestrator.isBusy('root-1'), false);
 });
 
 test('calendar errors preserve state and schedule the next informational refresh', async () => {

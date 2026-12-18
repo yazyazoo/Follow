@@ -32,7 +32,8 @@ async function main() {
   const justwatch = new JustWatchClient(config.justwatch);
   const telegram = new TelegramClient(config.telegram);
   const results = {};
-  results.taskflow = Boolean(await taskflow.getWorkflow(input.workflowId));
+  if (!await taskflow.getWorkflow(input.workflowId)) throw new Error('taskflow_workflow_not_found');
+  results.taskflow = true;
   results.tmdbEpisodes = await tmdb.getSeasonEpisodeCount(input);
   results.embyItems = (await emby.getSeasonItems({...input, qualities: ['1080p']})).length;
   results.justwatchEpisodes = (await justwatch.getEpisodeSchedule(input)).length;

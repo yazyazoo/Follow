@@ -71,6 +71,14 @@ test('loadConfig returns the complete immutable runtime contract', () => {
   assert.equal(Object.isFrozen(config.scheduler), true);
 });
 
+test('config exposes only the safe process values needed by the private Brave runtime', () => {
+  const {loadConfig} = require('../src/config');
+  const config = loadConfig({...validEnv(), PATH: '/usr/bin', HOME: '/srv/follow',
+    LD_LIBRARY_PATH: '/usr/local/lib', UNRELATED_SECRET: 'do-not-copy'});
+  assert.deepEqual(config.browser.environment, {PATH: '/usr/bin', HOME: '/srv/follow',
+    LD_LIBRARY_PATH: '/usr/local/lib'});
+});
+
 test('loadConfig requires every operational value instead of hiding defaults', () => {
   const {loadConfig} = require('../src/config');
   for (const key of Object.keys(validEnv())) {

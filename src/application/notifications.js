@@ -325,7 +325,7 @@ function formatFollowActivated({root}) {
     ...articleLines(root),
     ...landingLines(root),
     `Workflow radice: ${encodedText(root?.rootWorkflowId, 'non disponibile', 640)}`,
-    'Stato: episodi acquisiti; in attesa delle prossime uscite italiane'
+    'Stato: registrazione ricevuta; in attesa della verifica Emby'
   ].join('\n');
 }
 
@@ -341,7 +341,7 @@ function formatFollowRunStarted({root, run, packages}) {
     ...landingLines(root),
     `Workflow: ${encodedText(run?.workflowId, 'non disponibile', 640)}`,
     `Nuovi archivi: ${Array.isArray(run?.rarLinks) ? run.rarLinks.length : 'non disponibili'}`,
-    'Stato: episodi acquisiti; in attesa delle prossime uscite italiane'
+    'Stato: workflow avviato; in attesa della verifica Emby'
   ].join('\n');
 }
 
@@ -352,7 +352,7 @@ function formatFollowCompleted({root, expectedEpisodes, qualities}) {
     seriesLine(root),
     `Episodi verificati in Emby: ${integerText(expectedEpisodes)}`,
     `Qualità complete: ${qualitiesText(qualities, root?.registration?.versions)}`,
-    'Stato: stagione completata e Follow rimosso'
+    'Stato: stagione completata; Follow conservato nello storico'
   ].join('\n');
 }
 

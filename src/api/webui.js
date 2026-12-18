@@ -29,6 +29,7 @@ function createWebuiRouter({repository, orchestrator}) {
       return res.status(403).json({error: 'follow_request_forbidden'});
     }
     if (!isWorkflowId(req.params.rootWorkflowId)) return res.status(404).json({error: 'follow_not_found'});
+    if (orchestrator.isBusy?.(req.params.rootWorkflowId)) return res.status(409).json({error: 'follow_busy'});
     next();
   }
   router.patch('/follows/:rootWorkflowId', mutation, async (req, res, next) => {

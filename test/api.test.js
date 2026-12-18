@@ -42,6 +42,21 @@ test('returns 409 when a manual action finds the root busy', async () => {
   } finally { await fixture.close(); }
 });
 
+test('rejects invalid resume state and mutations while the root is busy', async () => {
+  const fixture = await serve({orchestrator: {isBusy() { return true; }}});
+  try {
+    const invalid = await fetch(`${fixture.base}/api/follow/follows/8247698/resume`, {method: 'POST',
+      headers: {authorization: 'Bearer api-secret', 'content-type': 'application/json'},
+      body: JSON.stringify({state: 'automatic'})});
+    assert.equal(invalid.status, 400);
+    const busy = await fetch(`${fixture.base}/api/follow/follows/8247698`, {method: 'PATCH',
+      headers: {authorization: 'Bearer api-secret', 'content-type': 'application/json'},
+      body: JSON.stringify({follow_enabled: false})});
+    assert.equal(busy.status, 409);
+    assert.deepEqual(await busy.json(), {error: 'follow_busy'});
+  } finally { await fixture.close(); }
+});
+
 test('rejects malformed and oversized JSON with sanitized errors', async () => {
   const fixture = await serve();
   try {
