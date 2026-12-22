@@ -92,7 +92,7 @@ function createLandingReader(options) {
             if (await page.evaluate(hasChallenge, true)) throw new ReaderFailure('landing_challenge');
             checkResponse(response);
             stage = 'parsing';
-            const root = await request.adapter.readArticle(page, request.selection, {allowThanks: false});
+            const root = await request.adapter.readArticle(page, request.selection);
             if (request.deliveryType === 'direct' || request.deliveryType === undefined) {
               const found = request.adapter.readLinks
                 ? await request.adapter.readLinks(page, root, request.selection)

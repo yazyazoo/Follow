@@ -60,3 +60,45 @@ test('reader reports attempts actually made and the failing stage', async () => 
   assert.equal(failure.context.attempts, 1);
   assert.equal(failure.context.stage, 'login');
 });
+
+test('reader unlocks the selected direct article before reading archives', async () => {
+  let unlocked = false;
+  const setup = options({attempts: 1,
+    sessionManager: async (siteId, identifier, action) => action(page())});
+  const adapter = setup.value.sites.get('fixture');
+  adapter.readArticle = async (browserPage, selection, readOptions = {}) => {
+    if (readOptions.allowThanks !== false) unlocked = true;
+    return {};
+  };
+  adapter.readLinks = async () => unlocked ? ['https://files.example/new.rar'] : [];
+
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  assert.deepEqual(await createLandingReader(setup.value).readLanding(input),
+    {links: ['https://files.example/new.rar']});
+});
+
+test('reader unlocks the source article before resolving its collector', async () => {
+  let unlocked = false;
+  const collector = 'https://lficrypt.org/NEWLANDING1.html';
+  const browserPage = page();
+  browserPage.locator = () => ({
+    count: async () => 1,
+    evaluate: async () => ['https://files.example/new.rar']
+  });
+  const setup = options({attempts: 1,
+    sessionManager: async (siteId, identifier, action) => action(browserPage)});
+  const adapter = setup.value.sites.get('fixture');
+  adapter.readArticle = async (page, selection, readOptions = {}) => {
+    if (readOptions.allowThanks !== false) unlocked = true;
+    return {};
+  };
+  adapter.readCollectorUrl = async () => unlocked ? collector : null;
+
+  const request = {...input, deliveryPath: {
+    type: 'lficrypt', lastUnlockedUrl: 'https://lficrypt.org/OLDLANDING1.html'
+  }};
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  assert.deepEqual(await createLandingReader(setup.value).readLanding(request), {
+    links: ['https://files.example/new.rar'], landingUrl: collector, landingChanged: true
+  });
+});
