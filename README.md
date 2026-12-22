@@ -30,3 +30,12 @@ npm run smoke:real -- --workflow ID --tmdb ID --season N --title "Titolo"
 
 Per struttura del deploy e cutover vedere [docs/deploy.md](docs/deploy.md) e
 [docs/cutover.md](docs/cutover.md).
+
+## Produzione
+
+Sulla seedbox l'applicazione si chiama `follow-service` e resta distinta da `traktcs`. La WebUI e
+l'API sono servite dallo stesso processo sulla porta locale `127.0.0.1:3210`: `/` e
+`/webui/api/*` usano Basic Auth, mentre `/api/follow/*` usa il Bearer token di JSpider.
+
+I template di launcher e Supervisor sono in `deploy/`. La prima installazione usa
+`autostart=false`: copiare sorgente e template non autorizza l'avvio, la migration o il cutover.

@@ -1,17 +1,20 @@
 # Cutover futuro
 
-Il cutover richiede un piano separato basato sul database osservato quel giorno. Non esiste e non va
-costruito ora un importatore generico.
+Il cutover richiede il piano approvato basato sul database osservato quel giorno. Lo script di import
+è one-shot per lo schema osservato: non è un importatore generico.
 
 Sequenza prevista:
 
-1. Fermare il vecchio scheduler Follow, lasciando invariato il resto di TCS.
-2. Esportare dal vecchio database soltanto le radici Follow abilitate e tutti i relativi run.
-3. Importare quelle righe nella tabella `follow_runs` del database dedicato.
-4. Confrontare conteggio radici, conteggio run e insieme dei `rar_links` tra origine e destinazione.
-5. Avviare il nuovo servizio Follow e verificare API, WebUI, timer e log senza azioni TaskFlow.
-6. Cambiare in JSpider soltanto URL e Bearer token della destinazione Follow.
-7. Inviare una registrazione controllata e verificare la risposta idempotente.
+1. Congelare le registrazioni JSpider.
+2. Impostare a `false` i due switch del vecchio Follow e riavviare soltanto `traktcs`; il breve fermo
+   di TCS richiede autorizzazione esplicita.
+3. Verificare il vecchio scheduler fermo, quindi esportare soltanto le radici abilitate e i loro run.
+4. Importare quelle righe nella tabella `follow_runs` del database dedicato.
+5. Confrontare radici, righe, workflow ID, registration e insieme dei `rar_links`.
+6. Avviare `follow-service` con automazione disabilitata e verificare API, WebUI, timer e log.
+7. Cambiare insieme URL e Bearer token JSpider.
+8. Registrare una radice già importata e verificare `200` con `created=false`.
+9. Solo dopo tutti i gate, abilitare automazione e `autostart` di `follow-service`.
 
 In caso di errore si arresta il nuovo servizio e interviene l’operatore. Non sono previste
 riconciliazioni automatiche, recovery da crash o polling TaskFlow dopo `Start`.

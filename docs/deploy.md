@@ -1,17 +1,41 @@
-# Preparazione deploy
+# Deploy seedbox di `follow-service`
 
-Questo documento prepara il deploy ma non lo autorizza.
+Il deploy è diviso in preparazione ferma e attivazione. Copiare sorgente e definizione Supervisor non
+autorizza avvio, migration, import, tunnel o cutover.
 
-1. Creare un database e un utente PostgreSQL dedicati a Follow.
-2. Copiare privatamente `config/tcs-follow.env` e `config/tcs-follow-sites.credentials.json` nella
-   directory del servizio. Non usare comandi che ne stampino i valori.
-3. Verificare permessi restrittivi sui due file e sulla directory del profilo Brave.
-4. Installare dipendenze con `npm ci` ed eseguire `npm run db:migrate` contro il database Follow.
-5. Verificare che i percorsi Brave dell’env esistano e che il profilo persistente sia scrivibile dal
-   solo utente del servizio.
-6. Eseguire `npm test` e lo smoke read-only documentato nel README.
-7. Solo dopo autorizzazione, avviare `npm start` tramite il gestore di servizi scelto.
+## Layout
 
-Il processo espone API Bearer e WebUI Basic Auth. I segreti restano nell’env ignorato; log e messaggi
-non devono includerli. Il monitoraggio siti resta ogni 6 ore. L’ottimizzazione tramite data JustWatch
-o 6,5 giorni dall’ultimo run è fuori da questo deploy.
+- sorgente: `/mnt/shared/customprograms/follow-service`;
+- launcher: `/mnt/shared/Personal/bin/follow-service`;
+- Supervisor: `/mnt/shared/Personal/config/services/follow-service.conf`;
+- env: `/mnt/shared/Personal/config/follow-service.env`;
+- credenziali siti: `/mnt/shared/Personal/config/follow-service-sites.credentials.json`;
+- Brave: `/mnt/shared/Personal/runtime/follow-service/brave`;
+- log: `/mnt/shared/Personal/logs/follow-service.log`;
+- database/ruolo: `follow_service`;
+- bind: `127.0.0.1:3210`.
+
+I template versionati sono `deploy/follow-service` e `deploy/follow-service.conf`. L'installazione
+iniziale conserva `autostart=false` e non deve eseguire `start`.
+
+## Preparazione ferma
+
+1. Distribuire un clone pulito allo SHA approvato ed eseguire `npm ci`.
+2. Installare launcher e config Supervisor dai template, mantenendo proprietario `redprimerose` e
+   permessi restrittivi. Non registrare o avviare il programma finché env e DB non sono pronti.
+3. Creare separatamente database e ruolo `follow_service`, quindi applicare la migration caricando
+   l'env esterno. Non usare alla cieca `npm run db:migrate`, che legge l'env interno della repo.
+4. Copiare privatamente env e credenziali senza stamparli. In produzione usare
+   `FOLLOW_ENABLED=true`, `FOLLOW_AUTOMATION_ENABLED=false` fino al cutover.
+5. Preparare runtime e profilo Brave dedicati. Non cancellare lock Chromium e non copiare un profilo
+   mentre il vecchio Follow lo usa.
+6. Registrare `follow-service` soltanto con `autostart=false`; uno smoke successivo richiede
+   autorizzazione esplicita.
+
+Non eseguire `npm test` con il `DATABASE_URL` di produzione: i test PostgreSQL eliminano le tabelle
+`follow_runs` e `pgmigrations`. I test reali non devono inviare Telegram o chiamare TaskFlow senza
+approvazione.
+
+La WebUI e l'API condividono `127.0.0.1:3210`: `/` e `/webui/api/*` sono protetti da Basic Auth;
+`/api/follow/*` usa Bearer. Il monitoraggio siti resta ogni 6 ore. L'ottimizzazione JustWatch +12 ore
+o timeout 6,5 giorni resta fuori da questo deploy.

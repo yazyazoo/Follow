@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd /mnt/shared/customprograms/follow-service
+exec /home/redprimerose/.nvm/versions/node/v24.18.0/bin/node \
+  --env-file=/mnt/shared/Personal/config/follow-service.env \
+  src/server.js
