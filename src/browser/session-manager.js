@@ -21,20 +21,19 @@ function isTemporaryBrowserError(error) {
     || /ProcessSingleton|profile (?:directory )?already in use/i.test(message);
 }
 
-async function lockExists(profile) {
-  try {
-    await fs.access(path.join(profile, 'SingletonLock'));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function waitForProfile(profile, timeoutMs) {
+async function waitForProfileRelease(profile, timeoutMs) {
+  const lock = path.join(profile, 'SingletonLock');
   const deadline = Date.now() + timeoutMs;
-  while (await lockExists(profile)) {
-    if (Date.now() >= deadline) throw new ReaderFailure('browser_profile_in_use');
-    await new Promise(resolve => setTimeout(resolve, 100));
+  while (true) {
+    try {
+      await fs.lstat(lock);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return;
+      throw error;
+    }
+    if (Date.now() >= deadline) throw new ReaderFailure('browser_profile_release_timeout');
+    await new Promise(resolve => setTimeout(resolve, Math.min(50,
+      Math.max(1, deadline - Date.now()))));
   }
 }
 
@@ -50,7 +49,7 @@ function createSessionManager({chromium, executablePath, runtimeDir, profileDir,
     if (!executablePath || (!path.isAbsolute(executablePath) && !path.win32.isAbsolute(executablePath)
       && !path.posix.isAbsolute(executablePath))) throw new ReaderFailure('browser_not_configured');
     await fs.mkdir(profile, {recursive: true, mode: 0o700});
-    await waitForProfile(profile, launchTimeoutMs);
+    await waitForProfileRelease(profile, launchTimeoutMs);
     let context;
     try {
       const browser = chromium || require('playwright-core').chromium;
@@ -74,7 +73,7 @@ function createSessionManager({chromium, executablePath, runtimeDir, profileDir,
       return await action(page, context);
     } finally {
       if (context) await context.close();
-      await waitForProfile(profile, launchTimeoutMs);
+      await waitForProfileRelease(profile, launchTimeoutMs);
     }
   }
 

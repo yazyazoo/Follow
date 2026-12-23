@@ -109,6 +109,8 @@ test('state transitions drive due lists while calendar updates stay informationa
   assert.equal(scheduled.status, 'waiting_emby');
   assert.equal(scheduled.nextEmbyCheckAt.toISOString(), beforeCalendar.nextEmbyCheckAt.toISOString());
   assert.deepEqual(scheduled.episodeSchedule, [{episodeNumber: 2, date: '2026-12-25'}]);
+  assert.equal((await repository.listCalendarDue(new Date('2026-12-20T00:00:00.000Z')))
+    .some(root => root.rootWorkflowId === 'root-state'), true);
 
   await repository.markActive('root-state', {
     coverage: {'2160p': [1, 2], '1080p': [1, 2]},
