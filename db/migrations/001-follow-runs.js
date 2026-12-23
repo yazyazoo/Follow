@@ -21,9 +21,15 @@ exports.up = pgm => {
         expected_run_episodes IS NULL OR jsonb_typeof(expected_run_episodes) = 'array'
       ),
       tmdb_episode_count INTEGER CHECK (tmdb_episode_count IS NULL OR tmdb_episode_count > 0),
-      episode_schedule JSONB CHECK (episode_schedule IS NULL OR jsonb_typeof(episode_schedule) = 'array'),
-      last_calendar_check_at TIMESTAMPTZ,
-      next_calendar_check_at TIMESTAMPTZ,
+      last_jw_check_at TIMESTAMPTZ,
+      next_jw_check_at TIMESTAMPTZ,
+      pending_episodes JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(pending_episodes) = 'array'),
+      expected_episode_count INTEGER CHECK (
+        expected_episode_count IS NULL OR expected_episode_count > 0
+      ),
+      episode_schedule JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(episode_schedule) = 'array'),
       calendar_error JSONB CHECK (calendar_error IS NULL OR jsonb_typeof(calendar_error) = 'object'),
       last_error JSONB CHECK (last_error IS NULL OR jsonb_typeof(last_error) = 'object'),
       started_at TIMESTAMPTZ NOT NULL,
@@ -54,9 +60,11 @@ exports.up = pgm => {
           AND emby_coverage IS NULL
           AND expected_run_episodes IS NULL
           AND tmdb_episode_count IS NULL
-          AND episode_schedule IS NULL
-          AND last_calendar_check_at IS NULL
-          AND next_calendar_check_at IS NULL
+          AND last_jw_check_at IS NULL
+          AND next_jw_check_at IS NULL
+          AND pending_episodes = '[]'::jsonb
+          AND expected_episode_count IS NULL
+          AND episode_schedule = '[]'::jsonb
           AND calendar_error IS NULL
           AND last_error IS NULL)
       )
@@ -67,7 +75,7 @@ exports.up = pgm => {
       WHERE run_number = 1 AND follow_enabled = TRUE AND status = 'active';
     CREATE INDEX follow_runs_emby_due_idx ON follow_runs (next_emby_check_at)
       WHERE run_number = 1 AND follow_enabled = TRUE AND status = 'waiting_emby';
-    CREATE INDEX follow_runs_calendar_due_idx ON follow_runs (next_calendar_check_at)
+    CREATE INDEX follow_runs_calendar_due_idx ON follow_runs (next_jw_check_at)
       WHERE run_number = 1 AND follow_enabled = TRUE AND status IN ('active', 'waiting_emby');
   `);
 };

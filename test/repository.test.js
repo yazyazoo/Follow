@@ -62,7 +62,7 @@ test('registration is idempotent and selects the initial state from submittedEpi
   assert.equal(historical.root.nextEmbyCheckAt, null);
 });
 
-test('child runs are numbered and their RAR links form the consumed set', async () => {
+test('run history includes the root and numbered children while links form the consumed set', async () => {
   await repository.register(registration('root-runs'));
   const second = await repository.appendRun({
     rootWorkflowId: 'root-runs', workflowId: 'run-2',
@@ -75,7 +75,8 @@ test('child runs are numbered and their RAR links form the consumed set', async 
 
   assert.equal(second.runNumber, 2);
   assert.equal(third.runNumber, 3);
-  assert.deepEqual((await repository.listRuns('root-runs')).map(run => run.workflowId), ['run-2', 'run-3']);
+  assert.deepEqual((await repository.listRuns('root-runs')).map(run => run.workflowId),
+    ['root-runs', 'run-2', 'run-3']);
   assert.deepEqual(await repository.listConsumedLinks('root-runs'), [
     'https://files.example/new-2.rar',
     'https://files.example/new-3.rar',

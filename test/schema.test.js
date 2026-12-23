@@ -31,9 +31,9 @@ test('follow_runs has root state, run history fields and no foreign keys', async
     'id', 'root_workflow_id', 'workflow_id', 'run_number', 'rar_links', 'registration',
     'tmdb_id', 'season_number', 'follow_enabled', 'status', 'next_site_check_at',
     'last_site_check_at', 'next_emby_check_at', 'last_emby_check_at', 'emby_baseline',
-    'emby_coverage', 'expected_run_episodes', 'tmdb_episode_count', 'episode_schedule',
-    'last_calendar_check_at', 'next_calendar_check_at', 'calendar_error', 'last_error',
-    'started_at', 'created_at'
+    'emby_coverage', 'expected_run_episodes', 'tmdb_episode_count', 'last_jw_check_at',
+    'next_jw_check_at', 'pending_episodes', 'expected_episode_count', 'episode_schedule',
+    'calendar_error', 'last_error', 'started_at', 'created_at'
   ]);
   const {rows: foreignKeys} = await pool.query(`
     SELECT constraint_name FROM information_schema.table_constraints

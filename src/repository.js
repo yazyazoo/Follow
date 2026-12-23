@@ -86,9 +86,13 @@ function mapRow(row) {
     embyCoverage: row.emby_coverage,
     expectedRunEpisodes: row.expected_run_episodes,
     tmdbEpisodeCount: row.tmdb_episode_count === null ? null : Number(row.tmdb_episode_count),
+    lastJwCheckAt: row.last_jw_check_at,
+    nextJwCheckAt: row.next_jw_check_at,
+    pendingEpisodes: row.pending_episodes,
+    expectedEpisodeCount: row.expected_episode_count === null ? null : Number(row.expected_episode_count),
     episodeSchedule: row.episode_schedule,
-    lastCalendarCheckAt: row.last_calendar_check_at,
-    nextCalendarCheckAt: row.next_calendar_check_at,
+    lastCalendarCheckAt: row.last_jw_check_at,
+    nextCalendarCheckAt: row.next_jw_check_at,
     calendarError: row.calendar_error,
     lastError: row.last_error,
     startedAt: row.started_at,
@@ -152,7 +156,7 @@ class FollowRepository {
           root_workflow_id, workflow_id, run_number, rar_links, registration,
           tmdb_id, season_number, follow_enabled, status, next_site_check_at,
           next_emby_check_at, expected_run_episodes, episode_schedule,
-          next_calendar_check_at, started_at
+          next_jw_check_at, started_at
         ) VALUES (
           $1, $2, 1, $3::jsonb, $4::jsonb, $5, $6, TRUE, $7, $8, $9,
           $10::jsonb, '[]'::jsonb, $11, $12
@@ -199,7 +203,7 @@ class FollowRepository {
   async listRuns(rootWorkflowId) {
     const {rows} = await this.db.query(`
       SELECT * FROM follow_runs
-      WHERE root_workflow_id = $1 AND run_number > 1 ORDER BY run_number
+      WHERE root_workflow_id = $1 ORDER BY run_number
     `, [workflowId(rootWorkflowId)]);
     return rows.map(mapRow);
   }
@@ -236,8 +240,8 @@ class FollowRepository {
     const {rows} = await this.db.query(`
       SELECT * FROM follow_runs
       WHERE run_number = 1 AND follow_enabled = TRUE
-        AND status IN ('active', 'waiting_emby') AND next_calendar_check_at <= $1
-      ORDER BY next_calendar_check_at, id
+        AND status IN ('active', 'waiting_emby') AND next_jw_check_at <= $1
+      ORDER BY next_jw_check_at, id
     `, [date(at)]);
     return rows.map(mapRow);
   }
@@ -357,7 +361,7 @@ class FollowRepository {
     if (context !== undefined) error.context = jsonObject(context, 'invalid_follow_error');
     const {rows: [row]} = await this.db.query(`
       UPDATE follow_runs SET status = 'error', next_site_check_at = NULL,
-        next_emby_check_at = NULL, next_calendar_check_at = NULL,
+        next_emby_check_at = NULL, next_jw_check_at = NULL,
         last_error = $2::jsonb
       WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
     `, [workflowId(rootWorkflowId), JSON.stringify(error)]);
@@ -368,7 +372,7 @@ class FollowRepository {
   async complete(rootWorkflowId, {coverage, totalEpisodes, at}) {
     const {rows: [row]} = await this.db.query(`
       UPDATE follow_runs SET status = 'completed', next_site_check_at = NULL,
-        next_emby_check_at = NULL, next_calendar_check_at = NULL,
+        next_emby_check_at = NULL, next_jw_check_at = NULL,
         last_emby_check_at = $2, emby_baseline = NULL,
         emby_coverage = $3::jsonb, expected_run_episodes = NULL,
         tmdb_episode_count = $4, last_error = NULL
@@ -383,8 +387,8 @@ class FollowRepository {
   async updateEpisodeSchedule(rootWorkflowId, {schedule, checkedAt, nextCheckAt, error}) {
     if (error !== undefined && error !== null) {
       const {rows: [row]} = await this.db.query(`
-        UPDATE follow_runs SET last_calendar_check_at = $2,
-          next_calendar_check_at = $3, calendar_error = $4::jsonb
+        UPDATE follow_runs SET last_jw_check_at = $2,
+          next_jw_check_at = $3, calendar_error = $4::jsonb
         WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
       `, [workflowId(rootWorkflowId), date(checkedAt), date(nextCheckAt),
         JSON.stringify(jsonObject(error, 'invalid_calendar_error'))]);
@@ -394,7 +398,7 @@ class FollowRepository {
     if (!Array.isArray(schedule)) fail('invalid_episode_schedule');
     const {rows: [row]} = await this.db.query(`
       UPDATE follow_runs SET episode_schedule = $2::jsonb,
-        last_calendar_check_at = $3, next_calendar_check_at = $4,
+        last_jw_check_at = $3, next_jw_check_at = $4,
         calendar_error = NULL
       WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
     `, [workflowId(rootWorkflowId), JSON.stringify(schedule), date(checkedAt), date(nextCheckAt)]);
@@ -418,7 +422,7 @@ class FollowRepository {
       UPDATE follow_runs SET status = $2::text, last_error = NULL,
         next_site_check_at = CASE WHEN $2::text = 'active' THEN $3::timestamptz ELSE NULL END,
         next_emby_check_at = CASE WHEN $2::text = 'waiting_emby' THEN $3::timestamptz ELSE NULL END,
-        next_calendar_check_at = $3::timestamptz,
+        next_jw_check_at = $3::timestamptz,
         emby_baseline = CASE WHEN $2::text = 'active' THEN NULL ELSE emby_baseline END,
         expected_run_episodes = CASE WHEN $2::text = 'active' THEN NULL ELSE expected_run_episodes END
       WHERE root_workflow_id = $1 AND run_number = 1 AND follow_enabled = TRUE
