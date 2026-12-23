@@ -2,6 +2,26 @@ const express = require('express');
 const {isWorkflowId} = require('../domain/workflow-packages');
 
 function iso(value) { return value ? new Date(value).toISOString() : null; }
+function episodesFromLinks(links, seasonNumber) {
+  const episodes = [];
+  for (const link of Array.isArray(links) ? links : []) {
+    let fileName;
+    try { fileName = decodeURIComponent(new URL(link).pathname.split('/').pop()); }
+    catch { continue; }
+    let standard = false;
+    for (const match of fileName.matchAll(/S(\d{1,3})((?:E\d{1,3})+)/ig)) {
+      if (Number(match[1]) !== seasonNumber) continue;
+      standard = true;
+      for (const episode of match[2].matchAll(/E(\d{1,3})/ig)) episodes.push(Number(episode[1]));
+    }
+    if (!standard) {
+      const obfuscated = fileName.match(new RegExp(`S0*${seasonNumber}3(\\d{1,3})(?!\\d)`, 'i'));
+      if (obfuscated) episodes.push(Number(obfuscated[1]));
+    }
+  }
+  return [...new Set(episodes)].sort((left, right) => left - right);
+}
+
 function dto(root, runs) {
   const registration = root.registration || {};
   return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
@@ -13,7 +33,8 @@ function dto(root, runs) {
       videoCodec: version.videoCodec || null, siteId: version.siteId, articleUrl: version.articleUrl,
       landingUrl: version.deliveryPath?.lastUnlockedUrl || version.landingUrl})),
     runs: runs.map(run => ({runNumber: run.runNumber, workflowId: run.workflowId,
-      rarCount: Array.isArray(run.rarLinks) ? run.rarLinks.length : 0, startedAt: iso(run.startedAt)}))};
+      rarCount: Array.isArray(run.rarLinks) ? run.rarLinks.length : 0,
+      episodes: episodesFromLinks(run.rarLinks, root.seasonNumber), startedAt: iso(run.startedAt)}))};
 }
 
 function createWebuiRouter({repository, orchestrator}) {

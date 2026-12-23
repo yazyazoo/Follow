@@ -24,8 +24,11 @@ async function load() {
       item('Copertura Emby', root.embyCoverage?.episodes?.join(', ')));
     list(card.querySelector('.sources'), root.sources,
       source => `${source.quality} ${source.videoCodec || ''} — ${source.siteId}`);
-    list(card.querySelector('.runs'), root.runs,
-      run => `Run ${run.runNumber} — workflow ${run.workflowId} — ${run.rarCount} RAR`);
+    list(card.querySelector('.runs'), root.runs, run => {
+      const episodes = (run.episodes || []).map(number => `E${String(number).padStart(2, '0')}`);
+      return `Run ${run.runNumber} — workflow ${run.workflowId} — ${run.rarCount} RAR`
+        + (episodes.length ? ` — ${episodes.join(', ')}` : '');
+    });
     list(card.querySelector('.calendar'), root.episodeSchedule,
       episode => `E${episode.episodeNumber} — ${episode.date || 'data non disponibile'}${episode.available ? ' — disponibile' : ''}`);
     if (root.lastError) { const error = card.querySelector('.error'); error.hidden = false;
