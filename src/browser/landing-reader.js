@@ -1,5 +1,6 @@
 const {loadCredentials, siteAccount} = require('./credentials');
-const {createSessionManager, ReaderFailure, isTemporaryBrowserError} = require('./session-manager');
+const {createSessionManager, ReaderFailure, browserNetworkCode, isBrowserProfileInUse,
+  isTemporaryBrowserError} = require('./session-manager');
 const {hasChallenge, isArchiveUrl, readLinks} = require('../sites/adapter');
 const {isAllowedUrl, navigationOrigins} = require('../domain/delivery-origins');
 
@@ -13,12 +14,14 @@ function publicUrl(value) {
 
 function failureOutcome(error) {
   const code = error instanceof ReaderFailure ? error.code
-    : (isTemporaryBrowserError(error) ? 'landing_temporarily_unavailable' : 'landing_unavailable');
+    : isBrowserProfileInUse(error) ? 'browser_profile_in_use'
+      : (isTemporaryBrowserError(error) ? 'landing_temporarily_unavailable' : 'landing_unavailable');
   return {status: 'manual_action_required', code};
 }
 
 function retryable(code) {
-  return code === 'landing_temporarily_unavailable' || code === 'article_read_timeout'
+  return code === 'browser_profile_in_use' || code === 'browser_profile_release_timeout'
+    || code === 'landing_temporarily_unavailable' || code === 'article_read_timeout'
     || code === 'article_links_not_visible' || code === 'collector_no_archives'
     || /^landing_http_/.test(code);
 }
@@ -29,7 +32,7 @@ function diagnostic(error) {
     .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 512);
   const result = {stage: error.followStage || 'validation', name: error.name || 'Error',
     message: raw || 'Errore senza dettaglio'};
-  if (/ProcessSingleton|profile (?:directory )?already in use/i.test(raw)) result.code = 'PROFILE_IN_USE';
+  if (isBrowserProfileInUse(error)) result.code = 'PROFILE_IN_USE';
   return result;
 }
 
@@ -37,9 +40,9 @@ function checkResponse(response) {
   if (response?.ok()) return;
   const status = response?.status?.();
   if (status === 429 || (status >= 500 && status <= 599)) {
-    throw new ReaderFailure('landing_temporarily_unavailable');
+    throw new ReaderFailure('landing_temporarily_unavailable', {httpStatus: status});
   }
-  throw new ReaderFailure(`landing_http_${status || 'unknown'}`);
+  throw new ReaderFailure(`landing_http_${status || 'unknown'}`, {httpStatus: status});
 }
 
 function createLandingReader(options) {
@@ -71,10 +74,25 @@ function createLandingReader(options) {
       selection: {sourceVariantKey: input.sourceVariantKey, quality: input.quality}};
   }
 
-  async function read(request) {
+  async function read(request, attempt) {
     let stage = 'launch';
+    const startedAt = performance.now();
+    let reportedError;
+    function reportFailure(error) {
+      reportedError = error;
+      if (error && typeof error === 'object' && !error.followStage) error.followStage = stage;
+      const cause = error?.cause ?? error;
+      const pid = /<launched> pid=(\d+)\b/.exec(cause?.message)?.[1];
+      logger.debug('landing_phase_failed', {
+        siteId: request.siteId, attempt, workerPid: process.pid, stage: error?.followStage || stage,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        code: failureOutcome(error).code, errorName: cause?.name, httpStatus: error?.httpStatus,
+        networkCode: browserNetworkCode(cause), browserPid: pid ? Number(pid) : undefined
+      });
+    }
     try {
       return await withSession(request.siteId, request.account.login.identifier, async page => {
+        stage = 'navigation_setup';
         const guard = async route => {
           const browserRequest = route.request();
           if (browserRequest.isNavigationRequest() && browserRequest.frame() === page.mainFrame()
@@ -83,31 +101,34 @@ function createLandingReader(options) {
         };
         await page.route('**/*', guard);
         try {
+          async function navigate(url, navigationStage) {
+            stage = navigationStage;
+            const response = await page.goto(url.href, {waitUntil: 'domcontentloaded'});
+            if (page.url() !== url.href) throw new ReaderFailure('landing_redirected');
+            if (await page.evaluate(hasChallenge, true)) throw new ReaderFailure('landing_challenge');
+            checkResponse(response);
+          }
           const operation = async () => {
             stage = 'login';
             await request.adapter.login(page, request.account, request.article.origin, false);
-            stage = 'navigation';
-            const response = await page.goto(request.article.href, {waitUntil: 'domcontentloaded'});
-            if (page.url() !== request.article.href) throw new ReaderFailure('landing_redirected');
-            if (await page.evaluate(hasChallenge, true)) throw new ReaderFailure('landing_challenge');
-            checkResponse(response);
-            stage = 'parsing';
+            await navigate(request.article, 'article_navigation');
+            stage = 'article_parsing';
             const root = await request.adapter.readArticle(page, request.selection);
             if (request.deliveryType === 'direct' || request.deliveryType === undefined) {
               const found = request.adapter.readLinks
                 ? await request.adapter.readLinks(page, root, request.selection)
                 : await readLinks(root, request.adapter.lockSelector);
+              if (page.url() !== request.article.href) throw new ReaderFailure('landing_redirected');
               if (!found.length) throw new ReaderFailure('article_links_not_visible');
               return {links: found};
             }
+            stage = 'collector_lookup';
             const current = await request.adapter.readCollectorUrl(page, request.selection, request.deliveryType);
             if (!current) throw new ReaderFailure('collector_not_found');
             const collector = publicUrl(current);
             if (!isAllowedUrl(collector.href, request.allowedOrigins)) throw new ReaderFailure('invalid_landing');
-            stage = 'navigation';
-            const collectorResponse = await page.goto(collector.href, {waitUntil: 'domcontentloaded'});
-            checkResponse(collectorResponse);
-            stage = 'parsing';
+            await navigate(collector, 'landing_navigation');
+            stage = 'landing_parsing';
             const found = await readLinks(page.locator('body'));
             if (!found.length) throw new ReaderFailure('collector_no_archives');
             return {links: found, landingUrl: collector.href, landingChanged: collector.href !== request.target.href};
@@ -115,17 +136,24 @@ function createLandingReader(options) {
           let timer;
           try {
             return await Promise.race([operation(), new Promise((resolve, reject) => {
-              timer = setTimeout(() => reject(new ReaderFailure('article_read_timeout')), attemptTimeoutMs);
+              timer = setTimeout(() => {
+                const error = new ReaderFailure('article_read_timeout');
+                error.followStage = stage;
+                reject(error);
+              }, attemptTimeoutMs);
             })]);
           } finally {
             clearTimeout(timer);
           }
+        } catch (error) {
+          reportFailure(error);
+          throw error;
         } finally {
           await page.unroute('**/*', guard);
         }
-      });
+      }, attempt);
     } catch (error) {
-      if (error && typeof error === 'object' && !error.followStage) error.followStage = stage;
+      if (error !== reportedError) reportFailure(error);
       throw error;
     }
   }
@@ -137,7 +165,7 @@ function createLandingReader(options) {
       for (let attempt = 1; attempt <= attempts; attempt++) {
         attemptsMade = attempt;
         try {
-          const result = await read(prepare(input, false));
+          const result = await read(prepare(input, false), attempt);
           logger.info('landing_read', {siteId: input.siteId, attempt, links: result.links.length});
           return result;
         } catch (error) {

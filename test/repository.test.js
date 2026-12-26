@@ -147,3 +147,22 @@ test('landing update changes only the selected source variant', async () => {
   assert.equal(updated.registration.versions[0].landingUrl, 'https://controlc.com/new');
   assert.equal(updated.registration.versions[1].landingUrl, 'https://source.example/fhd');
 });
+
+test('missing JustWatch timers are due only in the calendar', async () => {
+  await repository.register(registration('calendar-no-timer'));
+  await repository.register(registration('calendar-disabled'));
+  await repository.setEnabled('calendar-disabled', false);
+  await db.query("UPDATE follow_runs SET next_jw_check_at = NULL WHERE root_workflow_id IN ('calendar-no-timer', 'calendar-disabled')");
+  const eligible = rows => rows.some(root => root.rootWorkflowId === 'calendar-no-timer');
+  const calendar = await repository.listCalendarDue(NOW);
+  assert.equal(eligible(calendar), true);
+  assert.equal(calendar.some(root => root.rootWorkflowId === 'calendar-disabled'), false);
+  assert.equal(eligible(await repository.listDueSites(NOW)), false);
+  assert.equal(eligible(await repository.listDueEmby(NOW)), false);
+  const checked = await repository.updateEpisodeSchedule('calendar-no-timer', {
+    schedule: [], checkedAt: NOW, nextCheckAt: new Date('2026-12-19T12:00:00.000Z')
+  });
+  assert.equal(checked.status, 'active');
+  assert.equal(checked.nextSiteCheckAt.toISOString(), '2026-12-18T18:00:00.000Z');
+  assert.equal(eligible(await repository.listCalendarDue(NOW)), false);
+});

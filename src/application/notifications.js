@@ -201,6 +201,11 @@ function failureCopy(phase, detail) {
       problem: 'Brave privato non è disponibile o non ha superato il controllo di aggiornamento.',
       action: 'Controlla i log TCS e il runtime Brave privato; correggi il problema prima di riprovare manualmente.'
     };
+    if (detail === 'browser_profile_in_use' || detail === 'browser_profile_release_timeout') return {
+      phase: 'Browser Follow',
+      problem: 'Il profilo Brave è rimasto occupato durante i tentativi.',
+      action: 'Controlla nei log quale processo usa ancora il profilo e riprova dopo la sua chiusura.'
+    };
     if (detail === 'landing_temporarily_unavailable') return {
       phase: 'Lettura della landing',
       problem: 'La landing o il sito sorgente è temporaneamente indisponibile.',

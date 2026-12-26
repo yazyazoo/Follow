@@ -240,7 +240,7 @@ class FollowRepository {
     const {rows} = await this.db.query(`
       SELECT * FROM follow_runs
       WHERE run_number = 1 AND follow_enabled = TRUE
-        AND status IN ('active', 'waiting_emby') AND next_jw_check_at <= $1
+        AND status IN ('active', 'waiting_emby') AND (next_jw_check_at IS NULL OR next_jw_check_at <= $1)
       ORDER BY next_jw_check_at, id
     `, [date(at)]);
     return rows.map(mapRow);

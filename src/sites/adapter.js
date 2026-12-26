@@ -113,11 +113,12 @@ async function login(page, account, origin, freshLogin, loginPath = '/', loggedI
     if (!account.origins.includes(new URL(page.url()).origin) || await page.evaluate(hasChallenge)) {
       throw new ReaderFailure('login_required');
     }
-    if (statuses.some(status => status === 429 || status >= 500)) throw new ReaderFailure('landing_temporarily_unavailable');
+    const temporaryStatus = statuses.find(status => status === 429 || status >= 500);
+    if (temporaryStatus) throw new ReaderFailure('landing_temporarily_unavailable', {httpStatus: temporaryStatus});
     if (waitError) {
       if (await page.evaluate(loginDenied)) throw new ReaderFailure('login_rejected');
       if (isTemporaryBrowserError(waitError) && !await page.evaluate(hasChallenge, true)) {
-        throw new ReaderFailure('landing_temporarily_unavailable');
+        throw new ReaderFailure('landing_temporarily_unavailable', {cause: waitError});
       }
       throw new ReaderFailure('login_required');
     }
