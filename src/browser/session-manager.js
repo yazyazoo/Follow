@@ -29,6 +29,15 @@ function isTemporaryBrowserError(error) {
     || isBrowserProfileInUse(error);
 }
 
+function checkResponse(response, failureCode) {
+  if (response?.ok()) return;
+  const status = response?.status?.();
+  if (status === 429 || (status >= 500 && status <= 599)) {
+    throw new ReaderFailure('landing_temporarily_unavailable', {httpStatus: status});
+  }
+  throw new ReaderFailure(failureCode || `landing_http_${status || 'unknown'}`, {httpStatus: status});
+}
+
 async function profileLockPid(lock) {
   // Chromium on Linux stores the PID at the end of the SingletonLock symlink target.
   const target = await fs.readlink(lock).catch(() => '');
@@ -141,4 +150,4 @@ function createSessionManager({chromium, executablePath, profileDir, logger,
 }
 
 module.exports = {createSessionManager, ReaderFailure, browserNetworkCode, isBrowserProfileInUse,
-  isTemporaryBrowserError};
+  isTemporaryBrowserError, checkResponse};

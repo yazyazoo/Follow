@@ -12,6 +12,22 @@ test('registry exposes the nine extracted site adapters', () => {
   ]);
 });
 
+test('Foresta validates the login response before reusing a saved session', async () => {
+  const adapter = require('../src/sites/laforestaincantata');
+  const [origin] = adapter.origins;
+  const account = {origins: [origin]};
+  const page = {
+    goto: async () => ({ok: () => true, status: () => 200}),
+    url: () => origin + '/',
+    evaluate: async fn => fn.name === 'loggedIn'
+  };
+  await adapter.login(page, account, origin, false);
+
+  page.goto = async () => ({ok: () => false, status: () => 503});
+  await assert.rejects(adapter.login(page, account, origin, false),
+    {code: 'landing_temporarily_unavailable', httpStatus: 503});
+});
+
 test('credentials require schema, enabled compatible status, allowed origin and complete login', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'follow-sites-'));
   t.after(() => rm(dir, {recursive: true, force: true}));

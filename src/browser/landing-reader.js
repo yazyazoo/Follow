@@ -1,6 +1,6 @@
 const {loadCredentials, siteAccount} = require('./credentials');
 const {createSessionManager, ReaderFailure, browserNetworkCode, isBrowserProfileInUse,
-  isTemporaryBrowserError} = require('./session-manager');
+  isTemporaryBrowserError, checkResponse} = require('./session-manager');
 const {hasChallenge, isArchiveUrl, readLinks} = require('../sites/adapter');
 const {isAllowedUrl, navigationOrigins} = require('../domain/delivery-origins');
 
@@ -34,15 +34,6 @@ function diagnostic(error) {
     message: raw || 'Errore senza dettaglio'};
   if (isBrowserProfileInUse(error)) result.code = 'PROFILE_IN_USE';
   return result;
-}
-
-function checkResponse(response) {
-  if (response?.ok()) return;
-  const status = response?.status?.();
-  if (status === 429 || (status >= 500 && status <= 599)) {
-    throw new ReaderFailure('landing_temporarily_unavailable', {httpStatus: status});
-  }
-  throw new ReaderFailure(`landing_http_${status || 'unknown'}`, {httpStatus: status});
 }
 
 function createLandingReader(options) {
