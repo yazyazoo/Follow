@@ -29,6 +29,8 @@ function dto(root, runs) {
     nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
     embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
     episodeSchedule: root.episodeSchedule || [],
+    expectedEpisodeCount: root.expectedEpisodeCount || root.tmdbEpisodeCount || null,
+    lastCalendarCheckAt: iso(root.lastJwCheckAt),
     sources: (registration.versions || []).map(version => ({quality: version.quality,
       videoCodec: version.videoCodec || null, siteId: version.siteId, articleUrl: version.articleUrl,
       landingUrl: version.deliveryPath?.lastUnlockedUrl || version.landingUrl})),

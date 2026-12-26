@@ -2,30 +2,73 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Follow</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><h1>Follow</h1><p>Monitoraggio sorgenti ed Emby</p></header>
-  <main id="follows" aria-live="polite">Caricamento…</main>
+  <header class="page-header"><h1>Follow</h1></header>
+  <main>
+    <p id="feedback" role="status">Caricamento…</p>
+    <div id="follows"></div>
+  </main>
+
   <template id="follow-template">
-    <article>
-      <h2></h2><p class="state"></p><dl></dl>
-      <section><h3>Sorgenti</h3><ul class="sources"></ul></section>
-      <section><h3>Run</h3><ul class="runs"></ul></section>
-      <section><h3>Calendario JustWatch</h3><ul class="calendar"></ul></section>
-      <nav class="actions" aria-label="Azioni Follow">
-        <button data-action="check-sites">Controlla siti</button>
-        <button data-action="check-emby">Controlla Emby</button>
-        <button data-action="update-calendar">Aggiorna calendario</button>
-        <button data-action="resume" data-state="active">Riprendi siti</button>
-        <button data-action="resume" data-state="waiting_emby">Riprendi Emby</button>
-        <button data-action="toggle"></button>
-      </nav>
-      <pre class="error" hidden></pre>
-    </article>
+    <details class="follow-card">
+      <summary class="follow-summary">
+        <h2></h2>
+        <span class="state tv-badge"></span>
+      </summary>
+      <div class="follow-body">
+        <p class="follow-error error" hidden></p>
+        <p class="next-check" hidden></p>
+        <section>
+          <h3>Sorgenti</h3>
+          <ul class="sources"></ul>
+        </section>
+
+        <section class="tv-card">
+          <h3>Calendario JustWatch</h3>
+          <p class="tv-caption calendar-check" hidden></p>
+          <dl class="tv-stats" hidden>
+            <div><dt>Episodi totali</dt><dd class="tv-stat-value episode-count"></dd></div>
+            <div><dt>Disponibili</dt><dd class="tv-stat-value tv-green available-count"></dd></div>
+            <div><dt>Programmati</dt><dd class="tv-stat-value tv-blue scheduled-count"></dd></div>
+          </dl>
+          <div class="tv-progress" aria-hidden="true" hidden>
+            <span class="tv-progress-released"></span>
+            <span class="tv-progress-upcoming"></span>
+          </div>
+          <p class="tv-caption calendar-empty" hidden>Nessun episodio da mostrare.</p>
+          <table class="tv-table" aria-label="Calendario JustWatch e run per episodio">
+            <thead>
+              <tr>
+                <th scope="col">Episodio</th>
+                <th scope="col">Data</th>
+                <th scope="col">Stato JW</th>
+                <th scope="col">Scaricato</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </section>
+
+        <section>
+          <h3>Storico run</h3>
+          <ul class="runs"></ul>
+        </section>
+        <nav class="actions" aria-label="Azioni Follow">
+          <button type="button" data-action="check-sites">Controlla siti</button>
+          <button type="button" data-action="check-emby">Controlla Emby</button>
+          <button type="button" data-action="update-calendar">Aggiorna calendario</button>
+          <button type="button" data-action="resume" data-state="active">Riprendi siti</button>
+          <button type="button" data-action="resume" data-state="waiting_emby">Riprendi Emby</button>
+          <button type="button" data-action="toggle"></button>
+        </nav>
+        <p class="action-feedback" role="status" hidden></p>
+      </div>
+    </details>
   </template>
-  <script src="/app.js" defer></script>
 </body>
 </html>
