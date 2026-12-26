@@ -1,6 +1,28 @@
 const express = require('express');
 const {isWorkflowId} = require('../domain/workflow-packages');
 
+const italyDay = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Rome',
+  year: 'numeric', month: '2-digit', day: '2-digit'});
+
+function calendarDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  if (value.length === 10) return date.toISOString().slice(0, 10) === value ? value : null;
+  return italyDay.format(date);
+}
+
+function firstCalendarDay(items, field) {
+  if (!Array.isArray(items)) return null;
+  return items.map(item => calendarDay(item?.[field])).filter(Boolean).sort()[0] || null;
+}
+
+function calendarEpisode(episode) {
+  return {...episode, date: calendarDay(episode.date)
+    || firstCalendarDay(episode.offers, 'availableFromTime')
+    || firstCalendarDay(episode.upcomingReleases, 'releaseDate')};
+}
+
 function iso(value) { return value ? new Date(value).toISOString() : null; }
 function episodesFromLinks(links, seasonNumber) {
   const episodes = [];
@@ -28,7 +50,7 @@ function dto(root, runs) {
     seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
     nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
     embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
-    episodeSchedule: root.episodeSchedule || [],
+    episodeSchedule: (root.episodeSchedule || []).map(calendarEpisode),
     expectedEpisodeCount: root.expectedEpisodeCount || root.tmdbEpisodeCount || null,
     lastCalendarCheckAt: iso(root.lastJwCheckAt),
     sources: (registration.versions || []).map(version => ({quality: version.quality,
