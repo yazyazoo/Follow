@@ -351,11 +351,12 @@ function formatFollowRunStarted({root, run, packages}) {
 }
 
 function formatFollowCompleted({root, expectedEpisodes, qualities}) {
+  const total = integerText(expectedEpisodes);
   return [
     '✅ Follow completato',
     '',
     seriesLine(root),
-    `Episodi verificati in Emby: ${integerText(expectedEpisodes)}`,
+    `Episodi verificati in Emby: ${total} su ${total} previsti da TMDB`,
     `Qualità complete: ${qualitiesText(qualities, root?.registration?.versions)}`,
     'Stato: stagione completata; Follow conservato nello storico'
   ].join('\n');

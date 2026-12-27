@@ -61,11 +61,11 @@ test('run notification preserves the schema without deriving episodes from RAR n
   assert.doesNotMatch(message, /Episodi:/);
 });
 
-test('completion notification keeps the approved healthy schema', () => {
+test('completion notification shows the verified episodes out of the TMDB season total', () => {
   assert.equal(formatFollowCompleted({root, expectedEpisodes: 10, qualities: ['1080p']}), [
     '✅ Follow completato', '',
     'Serie: Carl Hiaasen’s Bad Monkey — Stagione 2',
-    'Episodi verificati in Emby: 10',
+    'Episodi verificati in Emby: 10 su 10 previsti da TMDB',
     'Qualità complete: 1080p HEVC',
     'Stato: stagione completata; Follow conservato nello storico'
   ].join('\n'));
