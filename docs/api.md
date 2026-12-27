@@ -1,6 +1,6 @@
 # API HTTP di Follow
 
-La base di produzione è `https://follow.redprimrose.mov`. Gli esempi usano ID di prova. I client operano via HTTP autenticato. Il backend è l’unico componente con accesso in scrittura a PostgreSQL. Anche la correzione degli episodi attesi, l’import e la rimozione passano dai rispettivi endpoint.
+La WebUI e la sua API operatore sono pubblicate su `https://follow.redprimrose.mov`. L’API Bearer è disponibile sul percorso privato, con `http://127.0.0.1:3210` per i client sulla seedbox. Gli esempi usano ID di prova. I client operano via HTTP autenticato. Il backend è l’unico componente con accesso in scrittura a PostgreSQL. Anche la correzione degli episodi attesi, l’import e la rimozione passano dai rispettivi endpoint.
 
 ## Autenticazione
 

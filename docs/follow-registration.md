@@ -6,12 +6,12 @@ Il client remoto registra una stagione in Follow dopo aver creato e avviato **il
 
 ```http
 POST /api/follow/follows HTTP/1.1
-Host: follow.redprimrose.mov
+Host: 127.0.0.1:3210
 Authorization: Bearer <token-condiviso>
 Content-Type: application/json
 ```
 
-Usare l’origine HTTPS configurata per il servizio Follow e il Bearer fornito dall’operatore. Il corpo è JSON, fino a 256 KiB. Effettuare la registrazione dopo la risposta positiva di avvio del workflow, conservando il workflow ID, il timestamp e le selezioni effettive del primo run.
+Usare `http://127.0.0.1:3210` dalla seedbox, oppure un percorso privato autorizzato verso Follow, con il Bearer fornito dall’operatore. Il dominio `https://follow.redprimrose.mov` serve la WebUI e la sua API operatore. Il corpo è JSON, fino a 256 KiB. Effettuare la registrazione dopo la risposta positiva di avvio del workflow, conservando il workflow ID, il timestamp e le selezioni effettive del primo run.
 
 ### Esempio
 
