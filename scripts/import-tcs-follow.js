@@ -1,6 +1,4 @@
 const {Pool} = require('pg');
-const {createDatabase} = require('../src/db');
-const {importTcsFollowRows} = require('../src/import-tcs-follow');
 
 function required(name) {
   const value = process.env[name];
@@ -9,11 +7,13 @@ function required(name) {
 }
 
 async function main() {
-  const sourceUrl = required('SOURCE_DATABASE_URL');
-  const targetUrl = required('DATABASE_URL');
-  if (sourceUrl === targetUrl) throw new Error('source_matches_target');
-  const source = new Pool({connectionString: sourceUrl, max: 1});
-  const target = createDatabase({url: targetUrl});
+  const target = new URL(required('FOLLOW_API_URL'));
+  const localHttp = target.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+  if (!(target.protocol === 'https:' || localHttp) || target.username || target.password
+    || target.pathname !== '/' || target.search || target.hash) throw new Error('invalid_follow_api_url');
+  const authorization = 'Basic ' + Buffer.from(required('FOLLOW_WEB_USERNAME') + ':' + required('FOLLOW_WEB_PASSWORD')).toString('base64');
+  const source = new Pool({connectionString: required('SOURCE_DATABASE_URL'), max: 1,
+    options: '-c default_transaction_read_only=on'});
   try {
     const {rows} = await source.query(`
       SELECT id, root_workflow_id, workflow_id, run_number, rar_links, registration,
@@ -22,10 +22,21 @@ async function main() {
         next_jw_check_at, pending_episodes, expected_episode_count, episode_schedule
       FROM follow_runs ORDER BY id
     `);
-    const result = await importTcsFollowRows({db: target, rows, cutoverAt: new Date()});
+    const response = await fetch(new URL('/webui/api/imports/legacy-follows', target), {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
+      headers: {authorization, 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest'},
+      body: JSON.stringify({rows})
+    });
+    const result = await response.json().catch(() => null);
+    if (response.status !== 201) {
+      const code = /^follow_import_[a-z_]+$/.test(result?.error) ? result.error : 'http_' + response.status;
+      throw new Error(code);
+    }
+    if (!Number.isSafeInteger(result?.rows) || !Number.isSafeInteger(result.roots)
+      || !Number.isSafeInteger(result.children)) throw new Error('invalid_follow_api_response');
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
-    await Promise.allSettled([source.end(), target.close()]);
+    await source.end();
   }
 }
 

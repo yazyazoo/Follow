@@ -11,32 +11,37 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
   now = () => new Date(), siteScanIntervalHours, embyCheckIntervalMinutes, justWatchIntervalHours}) {
   const busyRoots = new Set();
 
-  async function exclusive(rootWorkflowId, allowedStates, operation) {
+  async function lockRoot(rootWorkflowId, operation) {
     if (busyRoots.has(rootWorkflowId)) return 'busy';
     busyRoots.add(rootWorkflowId);
-    let root;
-    try {
-      root = await repository.getRoot(rootWorkflowId);
-      if (!root || !root.followEnabled || !allowedStates.includes(root.status)) return 'skipped';
-      return await operation(root);
-    } catch (error) {
-      const phase = error.phase || 'unexpected';
-      const errorDetail = detail(error);
-      logger.error('follow_operation_failed', {rootWorkflowId, phase, detail: errorDetail});
-      if (root) {
-        await repository.markError(rootWorkflowId, {
-          phase, detail: errorDetail, context: error.context, at: now()
-        });
-        try { await notify(formatFollowFailure({root, phase, detail: errorDetail,
-          context: error.context, diagnostic: error.context?.diagnostic})); }
-        catch (notificationError) {
-          logger.error('follow_notification_failed', {rootWorkflowId, detail: detail(notificationError)});
+    try { return await operation(); }
+    finally { busyRoots.delete(rootWorkflowId); }
+  }
+
+  async function exclusive(rootWorkflowId, allowedStates, operation) {
+    return lockRoot(rootWorkflowId, async () => {
+      let root;
+      try {
+        root = await repository.getRoot(rootWorkflowId);
+        if (!root || !root.followEnabled || !allowedStates.includes(root.status)) return 'skipped';
+        return await operation(root);
+      } catch (error) {
+        const phase = error.phase || 'unexpected';
+        const errorDetail = detail(error);
+        logger.error('follow_operation_failed', {rootWorkflowId, phase, detail: errorDetail});
+        if (root) {
+          await repository.markError(rootWorkflowId, {
+            phase, detail: errorDetail, context: error.context, at: now()
+          });
+          try { await notify(formatFollowFailure({root, phase, detail: errorDetail,
+            context: error.context, diagnostic: error.context?.diagnostic})); }
+          catch (notificationError) {
+            logger.error('follow_notification_failed', {rootWorkflowId, detail: detail(notificationError)});
+          }
         }
+        return 'error';
       }
-      return 'error';
-    } finally {
-      busyRoots.delete(rootWorkflowId);
-    }
+    });
   }
 
   return {
@@ -87,10 +92,12 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
       });
     },
 
+    setExpectedRunEpisodes(rootWorkflowId, runWorkflowId, episodes) {
+      return lockRoot(rootWorkflowId, () => repository.setExpectedRunEpisodes(rootWorkflowId, runWorkflowId, episodes));
+    },
+
     async updateCalendar(rootWorkflowId) {
-      if (busyRoots.has(rootWorkflowId)) return 'busy';
-      busyRoots.add(rootWorkflowId);
-      try {
+      return lockRoot(rootWorkflowId, async () => {
         const root = await repository.getRoot(rootWorkflowId);
         if (!root || !root.followEnabled || !['active', 'waiting_emby'].includes(root.status)) return 'skipped';
         const checkedAt = now();
@@ -106,23 +113,17 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
           logger.warn('follow_calendar_failed', {rootWorkflowId, detail: detail(error)});
           return 'error';
         }
-      } finally {
-        busyRoots.delete(rootWorkflowId);
-      }
+      });
     },
 
     async resume(rootWorkflowId, targetState) {
       if (!['active', 'waiting_emby'].includes(targetState)) throw new Error('invalid_resume_state');
-      if (busyRoots.has(rootWorkflowId)) return 'busy';
-      busyRoots.add(rootWorkflowId);
-      try {
+      return lockRoot(rootWorkflowId, async () => {
         const root = await repository.getRoot(rootWorkflowId);
         if (!root || !root.followEnabled || root.status !== 'error') return 'skipped';
         await repository.resume(rootWorkflowId, targetState);
         return targetState;
-      } finally {
-        busyRoots.delete(rootWorkflowId);
-      }
+      });
     }
   };
 }

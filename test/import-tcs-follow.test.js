@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const {after, before, test} = require('node:test');
 const {createDatabase} = require('../src/db');
+const {createApp} = require('../src/app');
 const {importTcsFollowRows} = require('../src/import-tcs-follow');
 const {FollowRepository} = require('../src/repository');
 const {databaseUrl, resetDatabase} = require('./postgres-helper');
@@ -46,11 +47,30 @@ before(async () => {
 
 after(async () => db?.close());
 
-test('imports every TCS Follow run while mapping only autonomous state', async () => {
-  const result = await importTcsFollowRows({db, rows: sourceRows, cutoverAt: CUTOVER});
-  assert.deepEqual(result, {rows: 2, roots: 1, children: 1});
-
+test('imports history through the authenticated operator API into an empty database', async t => {
   const repository = new FollowRepository({db, now: () => CUTOVER});
+  const app = createApp({config: {server: {apiToken: 'remote-token', webUsername: 'operator', webPassword: 'local-token'}},
+    repository, orchestrator: {}, logger: {error() {}},
+    importLegacy: rows => importTcsFollowRows({db, rows, cutoverAt: CUTOVER})});
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const path = 'http://127.0.0.1:' + server.address().port + '/webui/api/imports/legacy-follows';
+  const baseHeaders = {'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest'};
+  const headers = {...baseHeaders, authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  const upload = (body, requestHeaders = headers) => fetch(path,
+    {method: 'POST', headers: requestHeaders, body: JSON.stringify(body)});
+  assert.equal((await upload({rows: sourceRows}, baseHeaders)).status, 401);
+  assert.equal((await upload({rows: sourceRows}, {...baseHeaders, authorization: 'Bearer remote-token'})).status, 401);
+  assert.equal((await upload({rows: sourceRows}, {authorization: headers.authorization, 'content-type': 'application/json'})).status, 403);
+  const malformed = await upload({rows: [null]});
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), {error: 'follow_import_invalid_row'});
+  const response = await upload({rows: sourceRows});
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {rows: 2, roots: 1, children: 1});
+
   const root = await repository.getRoot('root-1');
   assert.equal(root.id, '11');
   assert.equal(root.status, 'active');
@@ -78,6 +98,7 @@ test('imports every TCS Follow run while mapping only autonomous state', async (
     startedAt: '2026-12-22T08:00:00.000Z', createdAt: '2026-12-22T08:01:00.000Z'
   }]);
 
-  await assert.rejects(importTcsFollowRows({db, rows: sourceRows, cutoverAt: CUTOVER}),
-    {code: 'follow_import_target_not_empty'});
+  const repeated = await upload({rows: sourceRows});
+  assert.equal(repeated.status, 409);
+  assert.deepEqual(await repeated.json(), {error: 'follow_import_target_not_empty'});
 });

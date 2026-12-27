@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const {after, before, test} = require('node:test');
 const {createDatabase} = require('../src/db');
+const {createApp} = require('../src/app');
+const {createOrchestrator} = require('../src/application/orchestrator');
 const {FollowRepository} = require('../src/repository');
 const {databaseUrl, resetDatabase} = require('./postgres-helper');
 
@@ -195,4 +197,58 @@ test('each season waits from the latest run, then follows the regular site inter
   assert.equal(await due('2026-12-25T02:59:59Z'), false);
   assert.equal(await due(next), true);
   assert.equal((await repository.getRoot('root-historical')).siteWaitDays, 7);
+});
+
+test('only the operator API can set expected episodes on the latest waiting run', async t => {
+  const rootId = 'root-expected';
+  const workflowId = 'expected-run-2';
+  await repository.register(registration(rootId));
+  await repository.appendRun({rootWorkflowId: rootId, workflowId, startedAt: NOW,
+    rarLinks: ['https://files.example/expected-run-2.rar']});
+  const nextEmbyCheckAt = new Date('2026-12-18T12:05:00.000Z');
+  await repository.markWaitingEmby(rootId, {baseline: {episodes: [1]}, checkedAt: NOW, nextCheckAt: nextEmbyCheckAt});
+
+  const logger = {error() {}, warn() {}};
+  const orchestrator = createOrchestrator({repository, logger});
+  const app = createApp({config: {server: {apiToken: 'remote-token', webUsername: 'operator', webPassword: 'local-token'}},
+    repository, orchestrator, logger});
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/webui/api/follows';
+  const baseHeaders = {'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest'};
+  const auth = {authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  const headers = {...baseHeaders, ...auth};
+  const patch = (root, run, body, requestHeaders = headers) =>
+    fetch(base + '/' + root + '/runs/' + run + '/expected-episodes',
+      {method: 'PATCH', headers: requestHeaders, body: JSON.stringify(body)});
+
+  assert.equal((await patch(rootId, workflowId, {episodes: [2, 3]}, baseHeaders)).status, 401);
+  assert.equal((await patch(rootId, workflowId, {episodes: [2, 3]}, {...baseHeaders, authorization: 'Bearer remote-token'})).status, 401);
+  assert.equal((await patch(rootId, workflowId, {episodes: [2, 3]}, {...auth, 'content-type': 'application/json'})).status, 403);
+  const invalid = await patch(rootId, workflowId, {episodes: [2, -3]});
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(await invalid.json(), {error: 'invalid_expected_episodes'});
+  assert.equal((await patch('nonexistent-root', workflowId, {episodes: [2, 3]})).status, 404);
+  const previous = await patch(rootId, rootId, {episodes: [1]});
+  assert.equal(previous.status, 409);
+  assert.deepEqual(await previous.json(), {error: 'follow_run_not_current'});
+  assert.equal((await repository.getRoot(rootId)).expectedRunEpisodes, null);
+
+  const update = await patch(rootId, workflowId, {episodes: [3, 2, 3]});
+  assert.equal(update.status, 200);
+  assert.deepEqual(await update.json(), {rootWorkflowId: rootId, workflowId, expectedRunEpisodes: [2, 3]});
+  const [view] = (await (await fetch(base, {headers: auth})).json()).filter(item => item.rootWorkflowId === rootId);
+  assert.deepEqual(view.expectedRunEpisodes, [2, 3]);
+  assert.equal(view.nextEmbyCheckAt, nextEmbyCheckAt.toISOString());
+
+  await repository.complete(rootId, {coverage: {episodes: [1, 2, 3]}, totalEpisodes: 3, at: NOW});
+  const completed = await patch(rootId, workflowId, {episodes: [2, 3]});
+  assert.equal(completed.status, 409);
+  assert.deepEqual(await completed.json(), {error: 'follow_not_waiting_emby'});
+  assert.equal((await repository.getRoot(rootId)).expectedRunEpisodes, null);
+
+  assert.equal((await fetch(base + '/' + rootId, {method: 'DELETE', headers})).status, 204);
+  assert.deepEqual(await repository.listRuns(rootId), []);
+  assert.ok(await repository.getRoot('root-initial'));
 });

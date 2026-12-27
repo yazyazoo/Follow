@@ -12,7 +12,7 @@ function basicCredentials(header) {
   return separator < 0 ? null : [decoded.slice(0, separator), decoded.slice(separator + 1)];
 }
 
-function createApp({config, repository, orchestrator, notify, logger}) {
+function createApp({config, repository, orchestrator, notify, logger, importLegacy}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api/follow', createFollowsRouter({apiToken: config.server.apiToken,
@@ -26,7 +26,7 @@ function createApp({config, repository, orchestrator, notify, logger}) {
     }
     next();
   });
-  app.use('/webui/api', createWebuiRouter({repository, orchestrator, logger}));
+  app.use('/webui/api', createWebuiRouter({repository, orchestrator, logger, importLegacy}));
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.use((error, req, res, next) => {
     logger.error('follow_http_error', {method: req.method, path: req.path,

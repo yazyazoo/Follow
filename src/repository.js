@@ -71,10 +71,10 @@ function links(value, {allowEmpty = false} = {}) {
   return [...new Set(normalized)];
 }
 
-function episodeNumbers(value) {
+function episodeNumbers(value, code = 'invalid_submitted_episodes') {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length === 0
-    || value.some(item => !Number.isSafeInteger(item) || item < 0)) fail('invalid_submitted_episodes');
+    || value.some(item => !Number.isSafeInteger(item) || item < 0)) fail(code);
   return [...new Set(value)].sort((a, b) => a - b);
 }
 
@@ -343,6 +343,31 @@ class FollowRepository {
     `, [workflowId(rootWorkflowId), date(checkedAt), date(nextCheckAt)]);
     if (!row) fail('follow_not_found');
     return mapRow(row);
+  }
+
+  async setExpectedRunEpisodes(rootWorkflowId, runWorkflowId, episodes) {
+    const rootId = workflowId(rootWorkflowId);
+    const runId = workflowId(runWorkflowId);
+    const expected = episodeNumbers(episodes, 'invalid_expected_episodes');
+    if (!expected) fail('invalid_expected_episodes');
+    return this.db.withTransaction(async client => {
+      const {rows: [root]} = await client.query(`
+        SELECT status, follow_enabled FROM follow_runs
+        WHERE root_workflow_id = $1 AND run_number = 1 FOR UPDATE
+      `, [rootId]);
+      if (!root) fail('follow_not_found');
+      if (root.status !== 'waiting_emby' || !root.follow_enabled) fail('follow_not_waiting_emby');
+      const {rows: [run]} = await client.query(`
+        SELECT workflow_id FROM follow_runs WHERE root_workflow_id = $1
+        ORDER BY run_number DESC LIMIT 1
+      `, [rootId]);
+      if (run.workflow_id !== runId) fail('follow_run_not_current');
+      const {rows: [row]} = await client.query(`
+        UPDATE follow_runs SET expected_run_episodes = $2::jsonb
+        WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
+      `, [rootId, JSON.stringify(expected)]);
+      return mapRow(row);
+    });
   }
 
   async markEmbyWaiting(rootWorkflowId, {coverage, checkedAt, nextCheckAt}) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const {isWorkflowId} = require('../domain/workflow-packages');
 const {DEFAULT_SITE_WAIT_DAYS, isSiteWaitDays} = require('../domain/site-wait');
+const {FollowImportError} = require('../import-tcs-follow');
 
 const italyDay = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Rome',
   year: 'numeric', month: '2-digit', day: '2-digit'});
@@ -50,6 +51,7 @@ function dto(root, runs) {
   return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
     seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
     nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
+    expectedRunEpisodes: root.expectedRunEpisodes ?? null,
     siteWaitDays: root.siteWaitDays ?? DEFAULT_SITE_WAIT_DAYS,
     embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
     episodeSchedule: (root.episodeSchedule || []).map(calendarEpisode),
@@ -63,10 +65,23 @@ function dto(root, runs) {
       episodes: episodesFromLinks(run.rarLinks, root.seasonNumber), startedAt: iso(run.startedAt)}))};
 }
 
-function createWebuiRouter({repository, orchestrator, logger}) {
+function createWebuiRouter({repository, orchestrator, logger, importLegacy}) {
   const router = express.Router();
-  router.use(express.json({limit: '32kb'}));
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  router.post('/imports/legacy-follows', (req, res, next) => {
+    if (mutationAllowed(req, res)) next();
+  }, express.json({limit: '16mb'}), async (req, res, next) => {
+    if (!req.body || Object.keys(req.body).length !== 1 || !Array.isArray(req.body.rows)) {
+      return res.status(400).json({error: 'invalid_request'});
+    }
+    try {
+      res.status(201).json(await importLegacy(req.body.rows));
+    } catch (error) {
+      if (!(error instanceof FollowImportError) || error.code === 'follow_import_verification_failed') return next(error);
+      return res.status(error.code === 'follow_import_target_not_empty' ? 409 : 400).json({error: error.code});
+    }
+  });
+  router.use(express.json({limit: '32kb'}));
   router.get('/logs', (req, res) => res.json({level: logger.level(), entries: logger.list()}));
   router.get('/log-level', (req, res) => res.json({level: logger.level()}));
   router.patch('/log-level', (req, res) => {
@@ -113,6 +128,26 @@ function createWebuiRouter({repository, orchestrator, logger}) {
       res.json({siteWaitDays: root.siteWaitDays});
     } catch (error) { next(error); }
   });
+  router.patch('/follows/:rootWorkflowId/runs/:workflowId/expected-episodes', mutation, async (req, res, next) => {
+    const {rootWorkflowId, workflowId} = req.params;
+    if (!isWorkflowId(workflowId)) return res.status(404).json({error: 'follow_run_not_found'});
+    const episodes = req.body?.episodes;
+    if (Object.keys(req.body || {}).length !== 1 || !Array.isArray(episodes) || !episodes.length
+      || episodes.some(episode => !Number.isSafeInteger(episode) || episode < 0)) {
+      return res.status(400).json({error: 'invalid_expected_episodes'});
+    }
+    try {
+      const root = await orchestrator.setExpectedRunEpisodes(rootWorkflowId, workflowId, episodes);
+      if (root === 'busy') return res.status(409).json({error: 'follow_busy'});
+      return res.json({rootWorkflowId, workflowId, expectedRunEpisodes: root.expectedRunEpisodes});
+    } catch (error) {
+      if (error.code === 'follow_not_found') return res.status(404).json({error: error.code});
+      if (['follow_not_waiting_emby', 'follow_run_not_current'].includes(error.code)) {
+        return res.status(409).json({error: error.code});
+      }
+      return next(error);
+    }
+  });
   router.delete('/follows/:rootWorkflowId', mutation, async (req, res, next) => {
     try {
       if (!await repository.purge(req.params.rootWorkflowId)) {
@@ -138,6 +173,11 @@ function createWebuiRouter({repository, orchestrator, logger}) {
       if (result === 'busy') return res.status(409).json({error: 'follow_busy'});
       res.json({result});
     } catch (error) { next(error); }
+  });
+  router.use((error, req, res, next) => {
+    if (error?.type === 'entity.too.large') return res.status(413).json({error: 'payload_too_large'});
+    if (error instanceof SyntaxError && error.status === 400) return res.status(400).json({error: 'invalid_request'});
+    return next(error);
   });
   return router;
 }

@@ -123,6 +123,7 @@ function validateHistory(rows) {
   const workflows = new Set();
   const roots = new Map();
   for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) fail('follow_import_invalid_row');
     if (ids.has(String(row.id)) || workflows.has(row.workflow_id)) fail('follow_import_duplicate_identity');
     ids.add(String(row.id));
     workflows.add(row.workflow_id);
@@ -141,6 +142,7 @@ async function importTcsFollowRows({db, rows, cutoverAt = new Date()}) {
   validateHistory(rows);
   const mapped = rows.map(row => mapLegacyRow(row, cutover));
   return db.withTransaction(async client => {
+    await client.query('LOCK TABLE follow_runs IN SHARE ROW EXCLUSIVE MODE');
     const {rows: [{count}]} = await client.query('SELECT COUNT(*)::integer AS count FROM follow_runs');
     if (count !== 0) fail('follow_import_target_not_empty');
     for (const row of mapped) {

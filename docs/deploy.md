@@ -26,7 +26,8 @@ iniziale conserva `autostart=false` e non deve eseguire `start`.
 3. Creare separatamente database e ruolo `follow_service`, quindi applicare la migration caricando
    l'env esterno. Non usare alla cieca `npm run db:migrate`, che legge l'env interno della repo.
 4. Copiare privatamente env e credenziali senza stamparli. In produzione usare
-   `FOLLOW_ENABLED=true`, `FOLLOW_AUTOMATION_ENABLED=false` fino al cutover.
+   `FOLLOW_ENABLED=true`, `FOLLOW_AUTOMATION_ENABLED=false` fino al cutover. Questo switch
+   disattiva siti e calendario automatici. Emby continua a verificare i run in attesa.
 5. Preparare runtime e profilo Brave dedicati. Non cancellare lock Chromium e non copiare un profilo
    mentre il vecchio Follow lo usa.
 6. Registrare `follow-service` soltanto con `autostart=false`; uno smoke successivo richiede
@@ -37,6 +38,7 @@ Non eseguire `npm test` con il `DATABASE_URL` di produzione: i test PostgreSQL e
 approvazione.
 
 La WebUI e l'API condividono `127.0.0.1:3210`. `/` e `/webui/api/*` sono protetti da Basic Auth.
+Le scritture e le cancellazioni operative passano dalle [API autenticate](api.md).
 `/api/follow/*` usa Bearer. Prima di distribuire l’attesa per stagione, applicare la migration
 `002-follow-site-wait` al database dedicato. L’attesa predefinita è di 7 giorni
 dall’ultimo run. `FOLLOW_SITE_WAIT_DAYS` imposta il default per le stagioni senza un valore

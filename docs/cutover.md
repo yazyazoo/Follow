@@ -1,27 +1,13 @@
-# Cutover futuro
+# Cutover e import storico
 
-Il cutover richiede il piano approvato basato sul database osservato quel giorno. Lo script di import
-è one-shot per lo schema osservato: non è un importatore generico.
+Usare questo flusso per trasferire uno storico dal vecchio servizio a un database Follow vuoto. L’import usa l’API operatore autenticata. Il comando legge il database sorgente in sola lettura e invia le righe al servizio Follow.
 
-Sequenza prevista:
+1. Sospendere le registrazioni del client remoto prima di acquisire lo storico. Verificare lo stato del vecchio scheduler e concordare eventuali interventi sul vecchio servizio.
+2. Preparare schema e credenziali del nuovo servizio secondo il [deploy](deploy.md).
+3. Avviare il nuovo servizio con scansione automatica dei siti e calendario disattivati e verificare che la WebUI risponda.
+4. Impostare nel terminale `SOURCE_DATABASE_URL` con accesso in lettura allo storico, `FOLLOW_API_URL` con l’origine del nuovo servizio e `FOLLOW_WEB_USERNAME` e `FOLLOW_WEB_PASSWORD` con le credenziali operatore. Usare un’origine HTTPS oppure HTTP su loopback. Eseguire `npm run db:import:tcs`.
+5. Verificare i contatori di righe, radici e run e confrontare workflow ID, timestamp, selezioni e copertura con lo storico. I dati JustWatch sono conservati per il calendario. Lo stato storico `waiting` diventa `active` e il timer landing diventa timer siti.
+6. Configurare il client remoto con l’origine e il Bearer di Follow. Per i nuovi workflow usare il [contratto del primo run](follow-registration.md). Per una radice già importata, usare l’endpoint GET per verificarne lo stato.
+7. Riattivare la registrazione dal client remoto e, quando autorizzata, la scansione automatica dei siti.
 
-1. Congelare le registrazioni JSpider.
-2. Impostare a `false` i due switch del vecchio Follow e riavviare soltanto `traktcs`; il breve fermo
-   di TCS richiede autorizzazione esplicita.
-3. Verificare il vecchio scheduler fermo, quindi rileggere tutte le righe `follow_runs`.
-4. Applicare la migration del database dedicato e verificare che `follow_runs` sia vuota.
-5. Caricare in `SOURCE_DATABASE_URL` il database TCS e in `DATABASE_URL` il database Follow,
-   quindi eseguire `npm run db:import:tcs`. Lo script rifiuta un target non vuoto e importa in una
-   sola transazione tutte le radici e tutti i run.
-6. Confrontare numero di righe e radici, ID, workflow ID, numerazione run, registration, timestamp e
-   insieme completo dei `rar_links`. I campi JustWatch (`last_jw_check_at`, `next_jw_check_at`,
-   `pending_episodes`, `expected_episode_count`, `episode_schedule`) sono conservati a scopo
-   informativo. Il vecchio stato `waiting` diventa `active`, perché nel nuovo Follow indica che la
-   radice deve continuare il monitoraggio siti; i timer landing diventano timer siti.
-7. Avviare `follow-service` con automazione disabilitata e verificare API, WebUI, timer e log.
-8. Cambiare insieme URL e Bearer token JSpider.
-9. Registrare una radice già importata e verificare `200` con `created=false`.
-10. Solo dopo tutti i gate, abilitare automazione e `autostart` di `follow-service`.
-
-In caso di errore si arresta il nuovo servizio e interviene l’operatore. Non sono previste
-riconciliazioni automatiche, recovery da crash o polling TaskFlow dopo `Start`.
+Il servizio accetta l’import in una sola transazione su un database Follow vuoto. Un errore richiede di verificare lo stato prima di un nuovo invio. Le credenziali di scrittura del database Follow rimangono nel servizio.

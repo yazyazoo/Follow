@@ -16,6 +16,7 @@ const {createEmbyChecker} = require('./application/emby-checker');
 const {createOrchestrator} = require('./application/orchestrator');
 const {createScheduler} = require('./scheduler');
 const {createApp} = require('./app');
+const {importTcsFollowRows} = require('./import-tcs-follow');
 
 function buildRuntime(config = loadConfig()) {
   const output = config.logging.output === 'stderr' ? value => console.error(value) : value => console.log(value);
@@ -50,7 +51,8 @@ function buildRuntime(config = loadConfig()) {
   const scheduler = createScheduler({repository, orchestrator, cron: config.scheduler.cron,
     timezone: config.scheduler.timezone, logger});
   const app = createApp({config, repository, orchestrator,
-    notify: message => telegram.send(message), logger});
+    notify: message => telegram.send(message), logger,
+    importLegacy: rows => importTcsFollowRows({db: database, rows})});
   return {config, app, scheduler, database, logger};
 }
 
