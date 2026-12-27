@@ -1,4 +1,17 @@
 const {isDeepStrictEqual} = require('node:util');
+const {DEFAULT_SITE_WAIT_DAYS, isSiteWaitDays} = require('./domain/site-wait');
+
+const SITE_WAIT_DAYS = 'COALESCE(root.site_wait_days, $1::double precision)';
+const LATEST_RUN = `
+  JOIN LATERAL (
+    SELECT started_at FROM follow_runs WHERE root_workflow_id = root.root_workflow_id
+    ORDER BY run_number DESC LIMIT 1
+  ) AS latest ON TRUE
+`;
+const SITE_CHECK_AT = `GREATEST(root.next_site_check_at, latest.started_at +
+  ${SITE_WAIT_DAYS} * INTERVAL '24 hours')`;
+const ROOT_TIMING = `${SITE_WAIT_DAYS} AS effective_site_wait_days,
+  CASE WHEN root.next_site_check_at IS NOT NULL THEN ${SITE_CHECK_AT} END AS effective_site_check_at`;
 
 class FollowRepositoryError extends Error {
   constructor(code) {
@@ -78,7 +91,8 @@ function mapRow(row) {
     seasonNumber: row.season_number === null ? null : Number(row.season_number),
     followEnabled: row.follow_enabled,
     status: row.status,
-    nextSiteCheckAt: row.next_site_check_at,
+    nextSiteCheckAt: row.effective_site_check_at ?? row.next_site_check_at,
+    siteWaitDays: row.effective_site_wait_days ?? row.site_wait_days ?? null,
     lastSiteCheckAt: row.last_site_check_at,
     nextEmbyCheckAt: row.next_emby_check_at,
     lastEmbyCheckAt: row.last_emby_check_at,
@@ -140,10 +154,10 @@ function sameRegistration(row, input) {
 }
 
 class FollowRepository {
-  constructor({db, now = () => new Date(), siteScanIntervalHours}) {
+  constructor({db, now = () => new Date(), siteWaitDays = DEFAULT_SITE_WAIT_DAYS}) {
     this.db = db;
     this.now = now;
-    this.siteScanIntervalMs = siteScanIntervalHours * 60 * 60 * 1000;
+    this.siteWaitDays = siteWaitDays;
   }
 
   async register(input) {
@@ -171,7 +185,7 @@ class FollowRepository {
         root.tmdbId,
         root.seasonNumber,
         waiting ? 'waiting_emby' : 'active',
-        waiting ? null : new Date(now.getTime() + this.siteScanIntervalMs),
+        waiting ? null : now,
         waiting ? now : null,
         root.submittedEpisodes === null ? null : JSON.stringify(root.submittedEpisodes),
         now,
@@ -188,15 +202,18 @@ class FollowRepository {
 
   async getRoot(rootWorkflowId) {
     const {rows: [row]} = await this.db.query(`
-      SELECT * FROM follow_runs WHERE root_workflow_id = $1 AND run_number = 1
-    `, [workflowId(rootWorkflowId)]);
+      SELECT root.*, ${ROOT_TIMING} FROM follow_runs AS root ${LATEST_RUN}
+      WHERE root.root_workflow_id = $2 AND root.run_number = 1
+    `, [this.siteWaitDays, workflowId(rootWorkflowId)]);
     return mapRow(row);
   }
 
   async listRoots() {
     const {rows} = await this.db.query(`
-      SELECT * FROM follow_runs WHERE run_number = 1 ORDER BY created_at, id
-    `);
+      SELECT root.*, ${ROOT_TIMING}
+      FROM follow_runs AS root ${LATEST_RUN}
+      WHERE root.run_number = 1 ORDER BY root.created_at, root.id
+    `, [this.siteWaitDays]);
     return rows.map(mapRow);
   }
 
@@ -218,11 +235,12 @@ class FollowRepository {
 
   async listDueSites(at) {
     const {rows} = await this.db.query(`
-      SELECT * FROM follow_runs
-      WHERE run_number = 1 AND follow_enabled = TRUE AND status = 'active'
-        AND next_site_check_at <= $1
-      ORDER BY next_site_check_at, id
-    `, [date(at)]);
+      SELECT root.*, ${SITE_CHECK_AT} AS effective_site_check_at
+      FROM follow_runs AS root ${LATEST_RUN}
+      WHERE root.run_number = 1 AND root.follow_enabled = TRUE AND root.status = 'active'
+        AND root.next_site_check_at <= $2 AND ${SITE_CHECK_AT} <= $2
+      ORDER BY effective_site_check_at, root.id
+    `, [this.siteWaitDays, date(at)]);
     return rows.map(mapRow);
   }
 
@@ -403,6 +421,15 @@ class FollowRepository {
       WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
     `, [workflowId(rootWorkflowId), JSON.stringify(schedule), date(checkedAt), date(nextCheckAt)]);
     if (!row) fail('follow_not_found');
+    return mapRow(row);
+  }
+
+  async setSiteWaitDays(rootWorkflowId, days) {
+    if (!isSiteWaitDays(days)) fail('invalid_site_wait_days');
+    const {rows: [row]} = await this.db.query(`
+      UPDATE follow_runs SET site_wait_days = $2
+      WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
+    `, [workflowId(rootWorkflowId), days]);
     return mapRow(row);
   }
 

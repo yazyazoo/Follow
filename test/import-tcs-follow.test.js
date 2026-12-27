@@ -50,11 +50,13 @@ test('imports every TCS Follow run while mapping only autonomous state', async (
   const result = await importTcsFollowRows({db, rows: sourceRows, cutoverAt: CUTOVER});
   assert.deepEqual(result, {rows: 2, roots: 1, children: 1});
 
-  const repository = new FollowRepository({db, now: () => CUTOVER, siteScanIntervalHours: 6});
+  const repository = new FollowRepository({db, now: () => CUTOVER});
   const root = await repository.getRoot('root-1');
   assert.equal(root.id, '11');
   assert.equal(root.status, 'active');
-  assert.equal(root.nextSiteCheckAt.toISOString(), CUTOVER.toISOString());
+  assert.equal(root.siteWaitDays, 7);
+  assert.equal(root.nextSiteCheckAt.toISOString(), '2026-12-29T08:00:00.000Z');
+  assert.deepEqual(await repository.listDueSites(CUTOVER), []);
   assert.equal(root.lastSiteCheckAt.toISOString(), '2026-12-23T06:00:00.000Z');
   assert.equal(root.lastJwCheckAt.toISOString(), '2026-12-22T12:00:00.000Z');
   assert.equal(root.nextJwCheckAt.toISOString(), '2026-12-24T12:00:00.000Z');

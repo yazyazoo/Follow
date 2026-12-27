@@ -1,5 +1,6 @@
 const path = require('node:path');
 const cron = require('node-cron');
+const {DEFAULT_SITE_WAIT_DAYS, isSiteWaitDays} = require('./domain/site-wait');
 
 const LOG_LEVELS = new Set(['error', 'warn', 'info', 'debug']);
 const LOG_OUTPUTS = new Set(['stdout', 'stderr']);
@@ -30,6 +31,14 @@ function integer(env, name, {allowZero = false, max} = {}) {
 function positiveNumber(env, name) {
   const value = Number(required(env, name));
   if (!Number.isFinite(value) || value <= 0) invalid(name);
+  return value;
+}
+
+function siteWaitDays(env) {
+  const name = 'FOLLOW_SITE_WAIT_DAYS';
+  if (env[name] === undefined) return DEFAULT_SITE_WAIT_DAYS;
+  const value = Number(required(env, name));
+  if (!isSiteWaitDays(value)) return invalid(name);
   return value;
 }
 
@@ -118,6 +127,7 @@ function loadConfig(env = process.env) {
       cron: cronExpression(env),
       timezone: timezone(env),
       siteScanIntervalHours: positiveNumber(env, 'FOLLOW_SITE_SCAN_INTERVAL_HOURS'),
+      siteWaitDays: siteWaitDays(env),
       embyCheckIntervalMinutes: positiveNumber(env, 'FOLLOW_EMBY_CHECK_INTERVAL_MINUTES'),
       justWatchIntervalHours: positiveNumber(env, 'FOLLOW_JUSTWATCH_INTERVAL_HOURS')
     },

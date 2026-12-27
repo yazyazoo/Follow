@@ -126,6 +126,13 @@ a { color: var(--link); text-underline-offset: .16em; }
 .run-summary strong { color: #ececec; }
 
 
+.site-wait-form, .site-wait-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; }
+.site-wait-form { font-size: .87rem; }
+.site-wait-form :is(select, input) { min-height: 38px; border: 1px solid #49515d; border-radius: 7px;
+  color: inherit; background: #23272e; font: inherit; padding: .3rem .5rem; }
+.site-wait-form input { width: 6rem; }
+.wait-feedback { color: var(--muted); }
+.wait-feedback.error { color: #ffb4ab; }
 .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
 button {
   min-height: 38px;

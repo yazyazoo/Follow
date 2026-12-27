@@ -37,7 +37,7 @@ function registration(id, overrides = {}) {
 before(async () => {
   await resetDatabase();
   db = createDatabase({url: databaseUrl});
-  repository = new FollowRepository({db, now: () => NOW, siteScanIntervalHours: 6});
+  repository = new FollowRepository({db, now: () => NOW});
 });
 
 after(async () => db?.close());
@@ -58,7 +58,7 @@ test('registration is idempotent and selects the initial state from submittedEpi
 
   const historical = await repository.register(registration('root-historical'));
   assert.equal(historical.root.status, 'active');
-  assert.equal(historical.root.nextSiteCheckAt.toISOString(), '2026-12-18T18:00:00.000Z');
+  assert.equal(historical.root.nextSiteCheckAt.toISOString(), NOW.toISOString());
   assert.equal(historical.root.nextEmbyCheckAt, null);
 });
 
@@ -90,8 +90,9 @@ test('run history includes the root and numbered children while links form the c
 
 test('state transitions drive due lists while calendar updates stay informational', async () => {
   await repository.register(registration('root-state'));
-  assert.deepEqual((await repository.listDueSites(new Date('2026-12-18T18:00:00.000Z')))
-    .map(root => root.rootWorkflowId), ['root-historical', 'root-runs', 'root-state']);
+  assert.deepEqual(await repository.listDueSites(new Date('2026-12-18T18:00:00.000Z')), []);
+  assert.deepEqual((await repository.listDueSites(new Date('2026-12-25T13:00:00.000Z')))
+    .map(root => root.rootWorkflowId), ['root-historical', 'root-state', 'root-runs']);
 
   await repository.markWaitingEmby('root-state', {
     baseline: {'2160p': [1], '1080p': [1]},
@@ -163,6 +164,35 @@ test('missing JustWatch timers are due only in the calendar', async () => {
     schedule: [], checkedAt: NOW, nextCheckAt: new Date('2026-12-19T12:00:00.000Z')
   });
   assert.equal(checked.status, 'active');
-  assert.equal(checked.nextSiteCheckAt.toISOString(), '2026-12-18T18:00:00.000Z');
+  assert.equal(checked.nextSiteCheckAt.toISOString(), NOW.toISOString());
   assert.equal(eligible(await repository.listCalendarDue(NOW)), false);
+});
+
+test('each season waits from the latest run, then follows the regular site interval', async () => {
+  const id = 'root-site-wait';
+  await repository.register(registration(id));
+  const due = async at => (await repository.listDueSites(new Date(at))).some(root => root.rootWorkflowId === id);
+  const setting = () => repository.getRoot(id);
+  assert.equal((await setting()).siteWaitDays, 7);
+  assert.equal((await setting()).nextSiteCheckAt.toISOString(), '2026-12-25T11:00:00.000Z');
+  assert.equal(await due('2026-12-25T10:59:59Z'), false);
+  assert.equal(await due('2026-12-25T11:00:00Z'), true);
+
+  await repository.setSiteWaitDays(id, 2.5);
+  const listed = (await repository.listRoots()).find(root => root.rootWorkflowId === id);
+  assert.equal(listed.siteWaitDays, 2.5);
+  assert.equal(listed.nextSiteCheckAt.toISOString(), '2026-12-20T23:00:00.000Z');
+  await repository.appendRun({
+    rootWorkflowId: id, workflowId: 'site-wait-run-2', rarLinks: ['https://files.example/site-wait-run2.rar'],
+    startedAt: new Date('2026-12-22T09:00:00Z')
+  });
+  const firstScan = new Date('2026-12-24T21:00:00Z');
+  assert.equal((await setting()).nextSiteCheckAt.toISOString(), firstScan.toISOString());
+  assert.equal(await due('2026-12-24T20:59:59Z'), false);
+  assert.equal(await due(firstScan), true);
+  const next = new Date('2026-12-25T03:00:00Z');
+  await repository.scheduleNextSiteCheck(id, {checkedAt: firstScan, nextCheckAt: next});
+  assert.equal(await due('2026-12-25T02:59:59Z'), false);
+  assert.equal(await due(next), true);
+  assert.equal((await repository.getRoot('root-historical')).siteWaitDays, 7);
 });

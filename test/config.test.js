@@ -55,6 +55,7 @@ test('loadConfig returns the complete immutable runtime contract', () => {
     cron: '*/5 * * * *',
     timezone: 'Europe/Rome',
     siteScanIntervalHours: 6,
+    siteWaitDays: 7,
     embyCheckIntervalMinutes: 15,
     justWatchIntervalHours: 24
   });
@@ -94,6 +95,7 @@ test('loadConfig rejects invalid booleans, numbers, URLs, cron, timezone and log
     ['FOLLOW_ENABLED', 'yes'],
     ['FOLLOW_SERVER_PORT', '0'],
     ['FOLLOW_SITE_SCAN_INTERVAL_HOURS', '0'],
+    ['FOLLOW_SITE_WAIT_DAYS', '0'],
     ['FOLLOW_LANDING_ATTEMPTS', '1.5'],
     ['TASKFLOW_BASE_URL', 'https://user:pass@taskflow.example/path'],
     ['FOLLOW_AUTOMATION_CRON', 'not a cron'],
@@ -105,6 +107,11 @@ test('loadConfig rejects invalid booleans, numbers, URLs, cron, timezone and log
     assert.throws(() => loadConfig({...validEnv(), [key]: value}),
       new RegExp(`follow_config_invalid:${key}`), `${key}=${value}`);
   }
+});
+
+test('a configured default site wait can include a fraction of a day', () => {
+  const {loadConfig} = require('../src/config');
+  assert.equal(loadConfig({...validEnv(), FOLLOW_SITE_WAIT_DAYS: '6.5'}).scheduler.siteWaitDays, 6.5);
 });
 
 module.exports = {validEnv};

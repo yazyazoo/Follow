@@ -22,7 +22,7 @@ function buildRuntime(config = loadConfig()) {
   const logger = createLogger({level: config.logging.level, output});
   const database = createDatabase({url: config.database.url});
   const repository = new FollowRepository({db: database,
-    siteScanIntervalHours: config.scheduler.siteScanIntervalHours});
+    siteWaitDays: config.scheduler.siteWaitDays});
   const reader = createLandingReader({sites: adapters, credentialsFile: config.sites.credentialsFile,
     attempts: config.browser.attempts, attemptTimeoutMs: config.browser.attemptTimeoutMs,
     executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,

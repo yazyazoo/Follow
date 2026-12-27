@@ -127,14 +127,13 @@ function episodeRow(root, episode) {
 }
 
 function renderCalendar(card, root, runs) {
-  const coverageKnown = Array.isArray(root.embyCoverage?.episodes);
   const present = new Set(root.embyCoverage?.episodes || []);
   const rows = calendarEpisodes(root, runs, present, italyDay.format(new Date()));
+  const runEpisodes = rows.filter(row => row.run).length;
   const total = root.expectedEpisodeCount || rows.length || '—';
-  const acquired = coverageKnown ? present.size : '—';
   const progress = card.querySelector('.episode-progress');
-  progress.textContent = acquired + ' / ' + total + ' episodi';
-  progress.title = 'Episodi verificati in Emby / episodi totali';
+  progress.textContent = runEpisodes + ' / ' + total + ' episodi';
+  progress.title = 'Episodi nei run / episodi totali';
   const table = card.querySelector('.tv-table');
   table.hidden = rows.length === 0;
   card.querySelector('.calendar-empty').hidden = rows.length !== 0;
@@ -149,7 +148,6 @@ function renderCalendar(card, root, runs) {
   if (!rows.length) return;
   const available = rows.filter(row => row.state[1] === 'available');
   const scheduled = rows.filter(row => row.state[1] === 'scheduled');
-  const runEpisodes = rows.filter(row => row.run).length;
   const availableOutsideRuns = available.filter(row => !row.run).length;
   const scheduledOutsideRuns = scheduled.filter(row => !row.run).length;
   const waiting = rows.length - runEpisodes - availableOutsideRuns - scheduledOutsideRuns;
@@ -219,6 +217,23 @@ function errorDetails(container, failure) {
   container.hidden = false;
 }
 
+function showCustomWait(form) {
+  const custom = form.elements.siteWait.value === 'custom';
+  form.querySelector('.custom-wait').hidden = !custom;
+  form.elements.customDays.disabled = !custom;
+}
+
+function renderSiteWait(card, days) {
+  const form = card.querySelector('.site-wait-form');
+  const select = form.elements.siteWait;
+  select.value = String(days);
+  if (!select.value) {
+    select.value = 'custom';
+    form.elements.customDays.value = days;
+  }
+  showCustomWait(form);
+}
+
 function render(root, open) {
   const card = template.content.firstElementChild.cloneNode(true);
   card.id = `follow-${root.rootWorkflowId}`;
@@ -245,6 +260,7 @@ function render(root, open) {
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
   renderCalendar(card, root, runs);
   renderActions(card, root);
+  renderSiteWait(card, root.siteWaitDays);
   return card;
 }
 
@@ -271,6 +287,38 @@ function showFeedback(target, message, error = false) {
   target.textContent = message;
   target.hidden = false;
 }
+
+list.addEventListener('change', event => {
+  if (event.target.name === 'siteWait') showCustomWait(event.target.form);
+});
+
+list.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('.site-wait-form')) return;
+  event.preventDefault();
+  const card = form.closest('.follow-card');
+  const selected = form.elements.siteWait.value;
+  const days = selected === 'custom' ? form.elements.customDays.valueAsNumber : Number(selected);
+  const status = form.querySelector('.wait-feedback');
+  if (!Number.isFinite(days) || days <= 0) {
+    showFeedback(status, 'Inserisci un numero di giorni maggiore di zero.', true);
+    return;
+  }
+  const save = form.querySelector('button');
+  save.disabled = true;
+  try {
+    const id = encodeURIComponent(card.dataset.rootWorkflowId);
+    await apiRequest('/follows/' + id + '/site-wait', {method: 'PATCH', headers: mutationHeaders,
+      body: JSON.stringify({days})});
+    await load();
+    const updatedCard = document.getElementById(card.id);
+    if (updatedCard) showFeedback(updatedCard.querySelector('.wait-feedback'), 'Attesa salvata.');
+  } catch (error) {
+    showFeedback(status, error.message, true);
+  } finally {
+    save.disabled = false;
+  }
+});
 
 list.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');

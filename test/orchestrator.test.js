@@ -91,3 +91,10 @@ test('calendar errors preserve state and schedule the next informational refresh
   assert.equal(f.events.at(-1)[0], 'calendar');
   assert.equal(f.events.at(-1)[2].error.detail, 'justwatch_unavailable');
 });
+
+test('an automatic scan rechecks the deadline while a manual scan can run immediately', async () => {
+  const f = fixture({root: {nextSiteCheckAt: new Date('2026-12-25T01:00:00Z')}});
+  assert.equal(await f.orchestrator.checkSites('root-1', {dueAt: now}), 'skipped');
+  assert.equal(await f.orchestrator.checkSites('root-1'), 'waiting');
+  assert.equal(f.events.at(-1)[0], 'next-site');
+});

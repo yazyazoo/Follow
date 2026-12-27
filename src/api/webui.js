@@ -1,5 +1,6 @@
 const express = require('express');
 const {isWorkflowId} = require('../domain/workflow-packages');
+const {DEFAULT_SITE_WAIT_DAYS, isSiteWaitDays} = require('../domain/site-wait');
 
 const italyDay = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Rome',
   year: 'numeric', month: '2-digit', day: '2-digit'});
@@ -49,6 +50,7 @@ function dto(root, runs) {
   return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
     seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
     nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
+    siteWaitDays: root.siteWaitDays ?? DEFAULT_SITE_WAIT_DAYS,
     embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
     episodeSchedule: (root.episodeSchedule || []).map(calendarEpisode),
     expectedEpisodeCount: root.expectedEpisodeCount || root.tmdbEpisodeCount || null,
@@ -98,6 +100,17 @@ function createWebuiRouter({repository, orchestrator, logger}) {
       const root = await repository.setEnabled(req.params.rootWorkflowId, req.body.follow_enabled);
       if (!root) return res.status(404).json({error: 'follow_not_found'});
       res.json({rootWorkflowId: root.rootWorkflowId, followEnabled: root.followEnabled});
+    } catch (error) { next(error); }
+  });
+  router.patch('/follows/:rootWorkflowId/site-wait', mutation, async (req, res, next) => {
+    try {
+      const days = req.body?.days;
+      if (Object.keys(req.body || {}).length !== 1 || !isSiteWaitDays(days)) {
+        return res.status(400).json({error: 'invalid_site_wait_days'});
+      }
+      const root = await repository.setSiteWaitDays(req.params.rootWorkflowId, days);
+      if (!root) return res.status(404).json({error: 'follow_not_found'});
+      res.json({siteWaitDays: root.siteWaitDays});
     } catch (error) { next(error); }
   });
   router.delete('/follows/:rootWorkflowId', mutation, async (req, res, next) => {

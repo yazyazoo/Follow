@@ -10,7 +10,7 @@ function createScheduler({repository, orchestrator, cron, timezone, logger, sche
       const siteRoots = await repository.listDueSites(at);
       const embyRoots = await repository.listDueEmby(at);
       const calendarRoots = await repository.listCalendarDue(at);
-      for (const root of siteRoots) await orchestrator.checkSites(root.rootWorkflowId);
+      for (const root of siteRoots) await orchestrator.checkSites(root.rootWorkflowId, {dueAt: at});
       for (const root of embyRoots) await orchestrator.checkEmby(root.rootWorkflowId);
       for (const root of calendarRoots) await orchestrator.updateCalendar(root.rootWorkflowId);
       return 'completed';

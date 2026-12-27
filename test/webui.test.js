@@ -11,7 +11,11 @@ test('protects WebUI and exposes obfuscated RAR episodes only as display metadat
     embyCoverage: {episodes: [1, 2]}, lastError: null, registration: {title: 'Show',
       selectedQualities: ['1080p'], versions: [{quality: '1080p', videoCodec: 'HEVC/H.265',
         siteId: 'hditaliabits', articleUrl: 'https://hditaliabits.online/show'}]}};
-  const repository = {async listRoots() { return [root]; }, async listRuns() { return [{runNumber: 1,
+  const repository = {async listRoots() { return [root]; }, async setSiteWaitDays(id, days) {
+    if (id !== root.rootWorkflowId) return null;
+    root.siteWaitDays = days;
+    return root;
+  }, async listRuns() { return [{runNumber: 1,
     workflowId: 'root-1', rarLinks: ['https://archive.example/Show.S02E01.1080p.part01.rar'],
     startedAt: new Date('2026-12-11T01:00:00Z')}, {runNumber: 2, workflowId: 'child-2',
     rarLinks: ['https://archive.example/Show.S02303.1080p.part01.rar'],
@@ -34,6 +38,19 @@ test('protects WebUI and exposes obfuscated RAR episodes only as display metadat
     assert.equal(follow.runs[1].rarCount, 1);
     assert.deepEqual(follow.runs[1].episodes, [3]);
     assert.equal(follow.sources[0].videoCodec, 'HEVC/H.265');
+    assert.equal(follow.siteWaitDays, 7);
+
+    const waitPath = base + '/webui/api/follows/root-1/site-wait';
+    const waitHeaders = {...headers, 'content-type': 'application/json'};
+    const waitRequest = (days, requestHeaders) => fetch(waitPath, {
+      method: 'PATCH', headers: requestHeaders, body: JSON.stringify({days})
+    });
+    assert.equal((await waitRequest(2, waitHeaders)).status, 403);
+    const mutationHeaders = {...waitHeaders, 'x-requested-with': 'XMLHttpRequest'};
+    assert.equal((await waitRequest(0, mutationHeaders)).status, 400);
+    assert.deepEqual(await (await waitRequest(2.5, mutationHeaders)).json(), {siteWaitDays: 2.5});
+    const [updated] = await (await fetch(base + '/webui/api/follows', {headers})).json();
+    assert.equal(updated.siteWaitDays, 2.5);
 
     const busy = await fetch(`${base}/webui/api/follows/root-1/check-sites`, {method: 'POST',
       headers: {...headers, 'x-requested-with': 'XMLHttpRequest'}});

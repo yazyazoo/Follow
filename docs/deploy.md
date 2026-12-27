@@ -36,6 +36,9 @@ Non eseguire `npm test` con il `DATABASE_URL` di produzione: i test PostgreSQL e
 `follow_runs` e `pgmigrations`. I test reali non devono inviare Telegram o chiamare TaskFlow senza
 approvazione.
 
-La WebUI e l'API condividono `127.0.0.1:3210`: `/` e `/webui/api/*` sono protetti da Basic Auth;
-`/api/follow/*` usa Bearer. Il monitoraggio siti resta ogni 6 ore. L'ottimizzazione JustWatch +12 ore
-o timeout 6,5 giorni resta fuori da questo deploy.
+La WebUI e l'API condividono `127.0.0.1:3210`. `/` e `/webui/api/*` sono protetti da Basic Auth.
+`/api/follow/*` usa Bearer. Prima di distribuire l’attesa per stagione, applicare la migration
+`002-follow-site-wait` al database dedicato. L’attesa predefinita è di 7 giorni
+dall’ultimo run. `FOLLOW_SITE_WAIT_DAYS` imposta il default per le stagioni senza un valore
+personalizzato. Scaduta l’attesa, i controlli automatici proseguono alla cadenza impostata in
+`FOLLOW_SITE_SCAN_INTERVAL_HOURS` (6 ore).

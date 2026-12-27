@@ -48,6 +48,23 @@
         </div>
         <p class="action-feedback" role="status" hidden></p>
         <section class="follow-error error" aria-label="Ultimo errore" hidden></section>
+        <form class="site-wait-form" aria-label="Attesa scansione siti">
+          <label>Attesa siti dopo l’ultimo run
+            <select name="siteWait">
+              <option value="1">1 giorno</option>
+              <option value="2">2 giorni</option>
+              <option value="3">3 giorni</option>
+              <option value="4">4 giorni</option>
+              <option value="5">5 giorni</option>
+              <option value="6">6 giorni</option>
+              <option value="7">7 giorni</option>
+              <option value="custom">Personalizzato</option>
+            </select>
+          </label>
+          <label class="custom-wait" hidden>Giorni <input name="customDays" type="number" step="any" inputmode="decimal" disabled></label>
+          <button type="submit">Salva attesa</button>
+          <span class="wait-feedback" role="status" hidden></span>
+        </form>
         <p class="next-check" hidden></p>
         <section class="run-overview" aria-label="Episodi inviati">
           <dl class="submitted-episodes"><dt>Episodi inviati</dt><dd></dd></dl>

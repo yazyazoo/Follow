@@ -41,8 +41,9 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
 
   return {
     isBusy(rootWorkflowId) { return busyRoots.has(rootWorkflowId); },
-    async checkSites(rootWorkflowId) {
+    async checkSites(rootWorkflowId, {dueAt} = {}) {
       return exclusive(rootWorkflowId, ['active'], async root => {
+        if (dueAt && (!root.nextSiteCheckAt || root.nextSiteCheckAt > dueAt)) return 'skipped';
         const checkedAt = now();
         const groups = await scanner.scanSources(root);
         if (!groups) {
@@ -75,7 +76,7 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
         }
         if (result.state === 'active') {
           await repository.markActive(rootWorkflowId, {coverage: result.coverage || {}, checkedAt,
-            nextCheckAt: new Date(checkedAt.getTime() + siteScanIntervalHours * HOUR)});
+            nextCheckAt: checkedAt});
           return 'active';
         }
         await repository.complete(rootWorkflowId, {coverage: result.coverage,
