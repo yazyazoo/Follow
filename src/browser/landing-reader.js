@@ -26,6 +26,43 @@ function retryable(code) {
     || /^landing_http_/.test(code);
 }
 
+const MAX_BROWSER_OUTPUT_LINES = 20;
+const MAX_BROWSER_OUTPUT_LENGTH = 600;
+
+function cleanBrowserOutput(line) {
+  const secret = /\b(?:password|passwd|token|secret|cookie|authorization|credential|api[-_]?key|signature)\b["']?\s*[:=]|\b(?:Bearer|Basic)\s+[A-Za-z0-9+/_=-]{6,}/i;
+  if (secret.test(line)) return '[REDACTED]';
+  return line.replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_BROWSER_OUTPUT_LENGTH);
+}
+
+function braveLaunchLog(message) {
+  // Playwright may repeat these records in the call log and add the exit there.
+  const lines = String(message || '').replace(/\x1b\[[\d;]*m/g, '').split(/\r?\n/);
+  const browserPid = /<launched> pid=(\d+)\b/.exec(message)?.[1]
+    || /\[pid=(\d+)\]/.exec(message)?.[1];
+  if (!browserPid) return null;
+
+  const prefix = `[pid=${browserPid}]`;
+  const records = new Set(lines.map(line => line.trim().replace(/^-\s+/, ''))
+    .filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length)));
+  const output = [];
+  let exit;
+  for (const record of records) {
+    const stream = /^\[(err|out)\] (.+)$/.exec(record);
+    if (stream) output.push({stream: stream[1] === 'err' ? 'stderr' : 'stdout',
+      message: cleanBrowserOutput(stream[2])});
+    exit = /^\s*<process did exit: exitCode=(null|-?\d+), signal=(null|SIG[A-Z0-9]+)>$/.exec(record) || exit;
+  }
+  if (!exit && !output.length) return null;
+  return {
+    browserPid: Number(browserPid),
+    ...(exit && {exitCode: exit[1] === 'null' ? null : Number(exit[1]),
+      signal: exit[2] === 'null' ? null : exit[2]}),
+    output: output.slice(-MAX_BROWSER_OUTPUT_LINES)
+  };
+}
+
 function diagnostic(error) {
   if (!error) return undefined;
   const raw = String(error.message || error).split(/\b(?:Browser logs|Call log):/i, 1)[0]
@@ -80,6 +117,11 @@ function createLandingReader(options) {
         code: failureOutcome(error).code, errorName: cause?.name, httpStatus: error?.httpStatus,
         networkCode: browserNetworkCode(cause), browserPid: pid ? Number(pid) : undefined
       });
+      if ((error?.followStage || stage) === 'launch') {
+        const details = braveLaunchLog(cause?.message);
+        if (details) logger.warn('brave_launch_failed', {siteId: request.siteId, attempt,
+          workerPid: process.pid, ...details});
+      }
     }
     try {
       return await withSession(request.siteId, request.account.login.identifier, async page => {

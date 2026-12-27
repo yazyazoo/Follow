@@ -93,6 +93,44 @@ test('a failed Brave launch retries only after its profile lock is released', as
   assert.equal(busy.context.lockPid, windows ? undefined : 23456);
 });
 
+test('logs the browser output and process termination when Brave closes during launch', async () => {
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  for (const [result, exitCode, signal] of [['9, signal=null', 9, null], ['null, signal=SIGTRAP', null, 'SIGTRAP']]) {
+    const setup = options({sessionManager: async () => {
+      throw new Error([
+        'browserType.launchPersistentContext: Target page, context or browser has been closed',
+        'Browser logs:',
+        '<launching> brave --test-command-line',
+        '<launched> pid=10422',
+        '[pid=10422][err] libexample.so: cannot open shared object file',
+        '[pid=10422][out] Startup information from Brave',
+        '[pid=10422][err] URL https://user:pass@example.test/page?token=private-query',
+        '[pid=10422][err] Authorization: Basic private-header',
+        '[pid=9999][err] Output from another process',
+        'Call log:',
+        '\u001b[2m  - [pid=10422][err] libexample.so: cannot open shared object file\u001b[22m',
+        '  - [pid=10422] <process did exit: exitCode=' + result + '>'
+      ].join('\n'));
+    }});
+    const outcome = await createLandingReader(setup.value).readLanding(input);
+    assert.equal(outcome.code, 'landing_unavailable');
+    assert.equal(outcome.attempts, 1);
+    assert.doesNotMatch(outcome.diagnostic.message, /Browser logs/);
+    const entries = setup.logs.filter(entry => entry.message === 'brave_launch_failed');
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].level, 'warn');
+    assert.deepEqual(entries[0].context, {
+      siteId: 'fixture', attempt: 1, workerPid: process.pid, browserPid: 10422, exitCode, signal,
+      output: [
+        {stream: 'stderr', message: 'libexample.so: cannot open shared object file'},
+        {stream: 'stdout', message: 'Startup information from Brave'},
+        {stream: 'stderr', message: '[REDACTED]'},
+        {stream: 'stderr', message: '[REDACTED]'}
+      ]
+    });
+  }
+});
+
 test('a profile release timeout consumes the configured attempts before reporting failure', async () => {
   const {ReaderFailure} = require('../src/browser/session-manager');
   const {createLandingReader} = require('../src/browser/landing-reader');
