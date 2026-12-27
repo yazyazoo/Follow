@@ -32,6 +32,29 @@ test('protects the API and returns the exact 201 registration state', async () =
   } finally { await fixture.close(); }
 });
 
+test('accepts first-run registration on the Oltre il Paradiso aliases', async t => {
+  const registered = [];
+  const fixture = await serve({repository: {async register(input) {
+    registered.push(input.registration.versions[0]);
+    return {created: true, root: {...input, followEnabled: true, status: 'waiting_emby'}};
+  }}});
+  t.after(fixture.close);
+  const aliases = ['https://oltreilparadiso.link', 'https://oltreilparadiso.fans', 'https://oltreilparadiso.foo'];
+  for (const origin of aliases) {
+    const articleUrl = origin + '/example.html';
+    const body = payload();
+    body.versions[0] = {...body.versions[0], siteId: 'oltreilparadiso',
+      sourceVariantKey: 'example:1080p', articleUrl, landingUrl: articleUrl,
+      deliveryPath: {type: 'direct', entryUrl: articleUrl, lastUnlockedUrl: articleUrl}};
+    const response = await fetch(fixture.base + '/api/follow/follows', {method: 'POST',
+      headers: {authorization: 'Bearer api-secret', 'content-type': 'application/json'}, body: JSON.stringify(body)});
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).created, true);
+  }
+  assert.deepEqual(registered.map(({articleUrl, landingUrl}) => [articleUrl, landingUrl]),
+    aliases.map(origin => [origin + '/example.html', origin + '/example.html']));
+});
+
 test('returns 409 when a manual action finds the root busy', async () => {
   const fixture = await serve({orchestrator: {async checkSites() { return 'busy'; }}});
   try {
