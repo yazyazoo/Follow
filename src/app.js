@@ -26,7 +26,7 @@ function createApp({config, repository, orchestrator, notify, logger}) {
     }
     next();
   });
-  app.use('/webui/api', createWebuiRouter({repository, orchestrator}));
+  app.use('/webui/api', createWebuiRouter({repository, orchestrator, logger}));
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.use((error, req, res, next) => {
     logger.error('follow_http_error', {method: req.method, path: req.path,

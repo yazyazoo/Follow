@@ -41,39 +41,29 @@ function safeLink(value) {
 
 function sourceRow(source) {
   const row = element('li');
-  row.append(element('strong', source.siteId || 'Sorgente'));
+  const heading = element('div', null, 'source-heading');
+  heading.append(element('strong', source.siteId || 'Sorgente'));
   const variant = [source.quality, source.videoCodec].filter(Boolean).join(' · ');
-  if (variant) row.append(element('span', variant, 'source-meta'));
-  const article = safeLink(source.articleUrl);
-  const landing = safeLink(source.landingUrl);
-  const links = article && article === landing
-    ? [['Articolo e landing', article]]
-    : [['Articolo', article], ['Landing', landing]];
-  const group = element('span', null, 'source-links');
-  for (const [label, href] of links) {
-    if (!href) continue;
-    const link = element('a', label);
-    link.href = href;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    group.append(link);
+  if (variant) heading.append(element('span', variant, 'source-meta'));
+  const links = element('dl', null, 'source-addresses');
+  for (const [label, raw] of [['Articolo', source.articleUrl], ['Landing', source.landingUrl]]) {
+    const href = safeLink(raw);
+    const address = element('dd');
+    if (href) {
+      const link = element('a', href);
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      address.append(link);
+    } else address.textContent = '—';
+    links.append(element('dt', label), address);
   }
-  if (group.childElementCount) row.append(group);
+  row.append(heading, links);
   return row;
 }
 
-function runId(root, run) {
-  return `run-${root.rootWorkflowId}-${run.runNumber}`;
-}
-
-function runRow(root, run) {
-  const row = element('li');
-  row.id = runId(root, run);
-  row.append(element('strong', `Run ${run.runNumber}`),
-    element('span', `${run.workflowId === root.rootWorkflowId ? 'Workflow radice' : 'Workflow'} ${run.workflowId}`, 'run-meta'),
-    element('span', `${run.rarCount} RAR`, 'run-meta'));
-  if (!run.episodes?.length && run.startedAt) row.append(time(run.startedAt, runDate));
-  return row;
+function episodeCode(seasonNumber, episodeNumber) {
+  return 'S' + String(seasonNumber).padStart(2, '0') + 'E' + String(episodeNumber).padStart(2, '0');
 }
 
 function calendarState(episode, today) {
@@ -98,41 +88,53 @@ function calendarEpisodes(root, runs, present, today) {
   }));
 }
 
-function downloadCell(root, row) {
+function downloadCell(row) {
   const cell = element('td');
-  if (row.run) {
-    const link = element('a', `Run ${row.run.runNumber}`);
-    link.href = `#${encodeURIComponent(runId(root, row.run))}`;
-    cell.append(link);
-    if (row.run.startedAt) {
-      const start = element('span', 'Avvio ', 'download-meta');
-      start.append(time(row.run.startedAt, runDate));
-      cell.append(start);
-    }
-  }
-  if (row.confirmed) cell.append(element('span', 'In Emby', 'download-meta download-confirmed'));
-  if (!cell.childNodes.length) cell.textContent = '—';
+  cell.append(element('span', 'Scaricato', 'cell-label'));
+  if (!row.run) { cell.classList.add('download-empty'); cell.append('—'); return cell; }
+  const summary = element('span', null, 'run-summary');
+  summary.append(element('strong', 'Run ' + row.run.runNumber), ' -- Workflow ' + row.run.workflowId);
+  if (row.run.startedAt) summary.append(' -- Avvio ', time(row.run.startedAt, runDate));
+  cell.append(summary);
   return cell;
 }
 
+function embyCell(root, row) {
+  const cell = element('td', null, 'emby-cell');
+  cell.append(element('span', 'Emby', 'cell-label'));
+  const checked = Array.isArray(root.embyCoverage?.episodes);
+  let result = ['—', 'Senza verifica Emby', 'unknown'];
+  if (checked) result = row.confirmed ? ['✓', 'Presente in Emby', 'yes'] : ['✕', 'Assente in Emby all’ultima verifica', 'no'];
+  const icon = element('span', result[0], 'emby-symbol emby-' + result[2]);
+  icon.setAttribute('role', 'img');
+  icon.setAttribute('aria-label', result[1]);
+  icon.title = result[1];
+  cell.append(icon);
+  return cell;
+}
 function episodeRow(root, episode) {
   const row = element('tr');
-  const season = String(root.seasonNumber).padStart(2, '0');
-  const number = String(episode.number).padStart(2, '0');
-  const name = element('th', `S${season}E${number}`);
+  row.setAttribute('role', 'row');
+  const name = element('th', episodeCode(root.seasonNumber, episode.number));
   name.scope = 'row';
   const date = element('td');
-  date.append(time(episode.episode?.date, dateOnly));
+  date.append(element('span', 'Data JW', 'cell-label'), time(episode.episode?.date, dateOnly));
   const [label, tone] = episode.state;
   const state = element('td');
   state.append(element('span', label, tone ? `tv-badge ${tone}` : null));
-  row.append(name, date, state, downloadCell(root, episode));
+  row.append(name, date, state, downloadCell(episode), embyCell(root, episode));
   return row;
 }
 
 function renderCalendar(card, root, runs) {
+  const coverageKnown = Array.isArray(root.embyCoverage?.episodes);
   const present = new Set(root.embyCoverage?.episodes || []);
   const rows = calendarEpisodes(root, runs, present, italyDay.format(new Date()));
+  const total = root.expectedEpisodeCount || rows.length || '—';
+  const acquired = coverageKnown ? present.size : '—';
+  const progress = card.querySelector('.episode-progress');
+  progress.textContent = acquired + ' / ' + total + ' episodi';
+  progress.title = 'Episodi verificati in Emby / episodi totali';
   const table = card.querySelector('.tv-table');
   table.hidden = rows.length === 0;
   card.querySelector('.calendar-empty').hidden = rows.length !== 0;
@@ -148,34 +150,51 @@ function renderCalendar(card, root, runs) {
   const available = rows.filter(row => row.state[1] === 'available').length;
   const scheduled = rows.filter(row => row.state[1] === 'scheduled').length;
   card.querySelector('.tv-stats').hidden = false;
-  card.querySelector('.episode-count').textContent = rows.length;
   card.querySelector('.available-count').textContent = available;
   card.querySelector('.scheduled-count').textContent = scheduled;
-  card.querySelector('.tv-progress').hidden = !available && !scheduled;
-  for (const [selector, count] of [['.tv-progress-released', available], ['.tv-progress-upcoming', scheduled]]) {
-    const segment = card.querySelector(selector);
-    segment.hidden = count === 0;
-    segment.style.width = `${count / rows.length * 100}%`;
-  }
 }
 
 function renderActions(card, root) {
   const enabled = root.followEnabled;
   const active = enabled && root.status === 'active';
   const waiting = enabled && root.status === 'waiting_emby';
-  const actions = card.querySelectorAll('button[data-action]');
-  for (const button of actions) {
-    switch (button.dataset.action) {
-      case 'check-sites': button.hidden = !active; break;
-      case 'check-emby': button.hidden = !waiting; break;
-      case 'update-calendar': button.hidden = !active && !waiting; break;
-      case 'resume': button.hidden = !enabled || root.status !== 'error'; break;
-      case 'toggle':
-        button.textContent = enabled ? 'Disabilita' : 'Abilita';
-        button.dataset.enabled = String(!enabled);
-        break;
-    }
+  card.querySelector('[data-action="check-sites"]').disabled = !active;
+  card.querySelector('[data-action="check-emby"]').disabled = !waiting;
+  card.querySelector('[data-action="update-calendar"]').disabled = !active && !waiting;
+  card.querySelector('[data-action="resume"]').disabled = !enabled || root.status !== 'error';
+  const toggle = card.querySelector('[data-action="toggle"]');
+  toggle.textContent = enabled ? 'Disabilita' : 'Abilita';
+  toggle.dataset.enabled = String(!enabled);
+}
+
+function errorDetails(container, failure) {
+  const {attempts, diagnostic} = failure.context || {};
+  const message = diagnostic?.message || '';
+  const occupied = diagnostic?.code === 'PROFILE_IN_USE' || failure.detail === 'browser_profile_in_use';
+  const closed = /Target page, context or browser has been closed/i.test(message);
+  let cause = message || 'Causa tecnica non registrata';
+  if (occupied) cause = 'Il profilo Brave è già in uso.';
+  else if (closed && diagnostic.stage === 'launch') cause = 'Brave si è chiuso all’avvio, prima di leggere la landing.';
+  const heading = element('p');
+  heading.append(element('strong', 'Causa tecnica'), document.createTextNode(' · ' + cause));
+  const fields = element('dl', null, 'error-diagnostics');
+  const stage = diagnostic?.stage === 'launch' ? 'Avvio di Brave' : diagnostic?.stage;
+  const count = Number.isInteger(attempts) && attempts > 0 ? String(attempts) : '—';
+  for (const [label, value] of [['Fase', stage], ['Tentativi effettivi', count], ['Codice', failure.detail]]) {
+    if (!value) continue;
+    const field = element('div');
+    field.append(element('dt', label), element('dd', value));
+    fields.append(field);
   }
+  if (failure.at) {
+    const field = element('div');
+    const when = element('dd');
+    when.append(time(failure.at));
+    field.append(element('dt', 'Ultimo errore'), when);
+    fields.append(field);
+  }
+  container.append(heading, fields);
+  container.hidden = false;
 }
 
 function render(root, open) {
@@ -188,11 +207,7 @@ function render(root, open) {
   const state = card.querySelector('.state');
   state.textContent = label;
   state.classList.add(tone);
-  if (root.lastError) {
-    const error = card.querySelector('.follow-error');
-    error.hidden = false;
-    error.textContent = [root.lastError.phase, root.lastError.detail].filter(Boolean).join(' · ');
-  }
+  if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
   const inEmby = root.status === 'waiting_emby';
   const due = inEmby ? root.nextEmbyCheckAt : root.status === 'active' ? root.nextSiteCheckAt : null;
   if (root.followEnabled && due) {
@@ -201,71 +216,152 @@ function render(root, open) {
     next.append(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
   }
   const runs = [...(root.runs || [])].sort((a, b) => a.runNumber - b.runNumber);
+  const submitted = [...new Set(runs.flatMap(run => run.episodes || []))].sort((a, b) => a - b);
+  card.querySelector('.submitted-episodes dd').textContent = submitted
+    .map(number => episodeCode(root.seasonNumber, number)).join(', ') || '—';
+  if (root.expectedEpisodeCount > 0) {
+    const progress = card.querySelector('.run-progress');
+    progress.max = root.expectedEpisodeCount;
+    progress.value = submitted.length;
+    card.querySelector('.run-progress-count').textContent = submitted.length + ' / ' + root.expectedEpisodeCount;
+    card.querySelector('.run-progress-row').hidden = false;
+  }
   const sources = (root.sources || []).map(sourceRow);
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
-  card.querySelector('.runs').append(...(runs.length ? runs.map(run => runRow(root, run)) : [element('li', 'Nessun run')]));
   renderCalendar(card, root, runs);
   renderActions(card, root);
   return card;
 }
 
+const api = "/webui/api";
+const mutationHeaders = {'x-requested-with': 'XMLHttpRequest', 'content-type': 'application/json'};
+
+async function apiRequest(path, options) {
+  const response = await fetch(api + path, options);
+  if (!response.ok) throw new Error(response.status === 409
+    ? 'Follow già in esecuzione.' : 'Richiesta non riuscita (HTTP ' + response.status + ').');
+  return response.status === 204 ? null : response.json();
+}
+
 async function load() {
-  const response = await fetch('/webui/api/follows', {headers: {accept: 'application/json'}});
-  if (!response.ok) throw new Error('Impossibile caricare i Follow');
-  const roots = await response.json();
+  const roots = await apiRequest('/follows');
   const open = new Map([...list.children].map(card => [card.dataset.rootWorkflowId, card.open]));
   list.replaceChildren(...roots.map(root => render(root, open.get(root.rootWorkflowId))));
   feedback.hidden = roots.length !== 0;
   feedback.textContent = 'Nessun Follow registrato.';
 }
 
+function showFeedback(target, message, error = false) {
+  target.classList.toggle('error', error);
+  target.textContent = message;
+  target.hidden = false;
+}
+
 list.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
-  if (!button) return;
+  if (!button || button.disabled) return;
   const card = button.closest('.follow-card');
-  const id = encodeURIComponent(card.dataset.rootWorkflowId);
-  const {action, state, enabled} = button.dataset;
-  const toggle = action === 'toggle';
-  const options = {
-    method: toggle ? 'PATCH' : 'POST',
-    headers: {'x-requested-with': 'XMLHttpRequest', 'content-type': 'application/json'}
-  };
-  if (toggle) options.body = JSON.stringify({follow_enabled: enabled === 'true'});
-  if (action === 'resume') options.body = JSON.stringify({state});
+  const action = button.dataset.action;
+  if (action === 'resume') {
+    const choices = card.querySelector('.resume-options');
+    choices.hidden = !choices.hidden;
+    button.setAttribute('aria-expanded', String(!choices.hidden));
+    return;
+  }
+  const removing = action === 'remove';
+  const toggling = action === 'toggle';
+  if (removing && !window.confirm('Rimuovere ' + card.querySelector('h2').textContent + ' e il relativo storico run?')) return;
 
-  list.querySelectorAll('button').forEach(control => { control.disabled = true; });
+  const state = { 'resume-sites': 'active', 'resume-emby': 'waiting_emby' }[action];
+  const suffix = removing || toggling ? '' : '/' + (state ? 'resume' : action);
+  const path = '/follows/' + encodeURIComponent(card.dataset.rootWorkflowId) + suffix;
+  const options = {method: removing ? 'DELETE' : toggling ? 'PATCH' : 'POST', headers: mutationHeaders};
+  if (toggling) options.body = JSON.stringify({follow_enabled: button.dataset.enabled === 'true'});
+  if (state) options.body = JSON.stringify({state});
+
+  const controls = [...list.querySelectorAll('button:not(:disabled)')];
+  controls.forEach(control => { control.disabled = true; });
   let message = 'Azione completata.';
   let failed = false;
   try {
-    const suffix = toggle ? '' : `/${action}`;
-    const response = await fetch(`/webui/api/follows/${id}${suffix}`, options);
-    if (!response.ok) throw new Error(response.status === 409 ? 'Follow già in esecuzione.' : 'Azione non riuscita.');
-    const {result} = await response.json();
-    if (result === 'skipped') message = 'Azione non disponibile per lo stato attuale.';
-    if (result === 'error') {
+    const data = await apiRequest(path, options);
+    if (removing) message = 'Follow rimosso.';
+    if (data?.result === 'skipped') message = 'Azione non disponibile per lo stato attuale.';
+    if (data?.result === 'error') {
       message = action === 'update-calendar' ? 'Aggiornamento JustWatch non riuscito.' : 'Azione non riuscita.';
       failed = true;
     }
     await load();
   } catch (error) {
-    message = error.message;
     failed = true;
+    message = error.message;
   } finally {
-    list.querySelectorAll('button').forEach(control => { control.disabled = false; });
+    controls.forEach(control => { control.disabled = false; });
     const updatedCard = document.getElementById(card.id);
-    if (updatedCard) {
-      const status = updatedCard.querySelector('.action-feedback');
-      status.hidden = false;
-      status.classList.toggle('error', failed);
-      status.textContent = message;
-      if (updatedCard !== card && updatedCard.open) {
-        const controls = [...updatedCard.querySelectorAll('button')];
-        const control = controls.find(candidate =>
-          !candidate.hidden && candidate.dataset.action === action && candidate.dataset.state === state);
-        (control || updatedCard.querySelector('summary')).focus();
-      }
-    }
+    showFeedback(updatedCard?.querySelector('.action-feedback') || feedback, message, failed);
+    if (updatedCard !== card && updatedCard?.open) updatedCard.querySelector('summary').focus();
   }
 });
 
-load().catch(error => { feedback.textContent = error.message; });
+const logTime = new Intl.DateTimeFormat('it-IT', {timeZone: 'Europe/Rome',
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  second: '2-digit', fractionalSecondDigits: 3});
+const logDialog = document.querySelector('#follow-log');
+const logLevel = document.querySelector('#log-level');
+const logSearch = document.querySelector('#log-search');
+const logLines = document.querySelector('#log-lines');
+const logFeedback = document.querySelector('#log-feedback');
+let logEntries = [];
+let currentLevel;
+
+function setDisplayedLevel(level) {
+  currentLevel = level;
+  logLevel.value = level;
+  logLevel.disabled = false;
+}
+
+function renderLog() {
+  const filter = logSearch.value.trim().toLowerCase();
+  const entries = logEntries.filter(entry => !filter || JSON.stringify(entry).toLowerCase().includes(filter));
+  logLines.textContent = entries.map(({at, level, message, context}) => {
+    const {output, ...details} = context || {};
+    const description = Object.keys(details).length ? ' ' + JSON.stringify(details) : '';
+    const header = logTime.format(new Date(at)) + '  ' + level + '  ' + message + description;
+    const processOutput = (Array.isArray(output) ? output : []).map(line => '  ' + line.stream + '  ' + line.message);
+    return [header, ...processOutput].join('\n');
+  }).join('\n') || 'Nessuna riga.';
+}
+
+async function loadLog() {
+  logEntries = [];
+  logLines.textContent = 'Caricamento…';
+  try {
+    const {level, entries} = await apiRequest('/logs');
+    setDisplayedLevel(level);
+    logEntries = entries;
+    renderLog();
+  } catch { logLines.textContent = 'Impossibile leggere il log Follow.'; }
+}
+
+document.querySelector('#open-log').addEventListener('click', () => {
+  logDialog.showModal();
+  void loadLog();
+});
+document.querySelector('#refresh-log').addEventListener('click', loadLog);
+logSearch.addEventListener('input', renderLog);
+logLevel.addEventListener('change', async () => {
+  logLevel.disabled = true;
+  logFeedback.hidden = true;
+  try {
+    const result = await apiRequest('/log-level', {method: 'PATCH', headers: mutationHeaders,
+      body: JSON.stringify({level: logLevel.value})});
+    setDisplayedLevel(result.level);
+  } catch {
+    setDisplayedLevel(currentLevel);
+    showFeedback(logFeedback, 'Impossibile cambiare il livello log.', true);
+  }
+});
+
+apiRequest('/log-level').then(({level}) => setDisplayedLevel(level)).catch(() =>
+  showFeedback(logFeedback, 'Impossibile leggere il livello log.', true));
+load().catch(() => showFeedback(feedback, 'Impossibile caricare i Follow.', true));

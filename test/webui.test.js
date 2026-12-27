@@ -61,3 +61,46 @@ test('exposes imported Italian calendar dates alongside normalized dates', () =>
   ]);
   assert.equal(episodeSchedule[1].date, undefined);
 });
+
+test('protects the log controls and removal with WebUI auth and the mutation header', async t => {
+  const {createLogger} = require('../src/logging');
+  const logger = createLogger({level: 'info', output() {}});
+  const removed = [];
+  const repository = {async purge(id) { removed.push(id); return 1; }};
+  const orchestrator = {isBusy: id => id === 'busy-1'};
+  const app = createApp({config: {server: {apiToken: 'api', webUsername: 'operator', webPassword: 'local-token'}},
+    repository, orchestrator, logger});
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/webui/api';
+  const auth = {authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  const headers = {...auth, 'x-requested-with': 'XMLHttpRequest', 'content-type': 'application/json'};
+  const patch = (level, requestHeaders) => fetch(base + '/log-level', {method: 'PATCH',
+    headers: requestHeaders, body: JSON.stringify({level})});
+  const read = () => fetch(base + '/logs', {headers: auth});
+
+  logger.debug('unrecorded');
+  logger.warn('brave_launch_failed', {output: [{stream: 'stderr', message: 'Example'}], exitCode: 9,
+    password: 'fixture-secret'});
+  assert.equal((await fetch(base + '/logs')).status, 401);
+  assert.equal((await patch('debug', {'content-type': 'application/json'})).status, 401);
+  assert.equal((await patch('debug', {...auth, 'content-type': 'application/json'})).status, 403);
+  assert.equal((await patch('trace', headers)).status, 400);
+  assert.deepEqual(await (await patch('debug', headers)).json(), {level: 'debug'});
+  logger.debug('now_recorded');
+  const response = await read();
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const data = await response.json();
+  assert.equal(data.level, 'debug');
+  assert.deepEqual(data.entries.map(row => row.message), ['brave_launch_failed', 'now_recorded']);
+  assert.equal(data.entries[0].context.password, '[REDACTED]');
+  assert.equal(data.entries[0].context.exitCode, 9);
+
+  const remove = (id, requestHeaders) => fetch(base + '/follows/' + id, {method: 'DELETE', headers: requestHeaders});
+  assert.equal((await remove('root-1', {})).status, 401);
+  assert.equal((await remove('root-1', auth)).status, 403);
+  assert.equal((await remove('busy-1', headers)).status, 409);
+  assert.equal((await remove('root-1', headers)).status, 204);
+  assert.deepEqual(removed, ['root-1']);
+});

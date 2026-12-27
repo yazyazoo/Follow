@@ -1,4 +1,5 @@
 const LEVEL_RANK = Object.freeze({error: 1, warn: 2, info: 3, debug: 4});
+const WEB_LOG_CAPACITY = 500;
 const SENSITIVE_KEY = /password|token|secret|cookie|authorization|credential|api[-_]?key|signature/i;
 const SENSITIVE_QUERY = /password|token|secret|cookie|authorization|credential|api[-_]?key|signature/i;
 const REDACTED = '[REDACTED]';
@@ -33,25 +34,39 @@ function redact(value, key = '') {
 }
 
 function createLogger({level, output, now = () => new Date().toISOString()}) {
-  const normalized = String(level).toLowerCase();
-  if (!Object.hasOwn(LEVEL_RANK, normalized)) throw new Error('follow_log_level_invalid');
+  let current;
+  const entries = [];
+
+  function setLevel(value) {
+    const normalized = String(value).toLowerCase();
+    if (!Object.hasOwn(LEVEL_RANK, normalized)) throw new Error('follow_log_level_invalid');
+    current = normalized;
+    return current;
+  }
+  setLevel(level);
   if (typeof output !== 'function') throw new Error('follow_log_output_invalid');
 
   function write(entryLevel, message, context = {}) {
-    if (LEVEL_RANK[entryLevel] > LEVEL_RANK[normalized]) return;
-    output(JSON.stringify({
+    if (LEVEL_RANK[entryLevel] > LEVEL_RANK[current]) return;
+    const entry = {
       at: now(),
       level: entryLevel,
       message: cleanString(String(message)),
       context: redact(context)
-    }));
+    };
+    entries.push(entry);
+    if (entries.length > WEB_LOG_CAPACITY) entries.shift();
+    output(JSON.stringify(entry));
   }
 
   return Object.freeze({
     error: (message, context) => write('error', message, context),
     warn: (message, context) => write('warn', message, context),
     info: (message, context) => write('info', message, context),
-    debug: (message, context) => write('debug', message, context)
+    debug: (message, context) => write('debug', message, context),
+    level: () => current,
+    setLevel,
+    list: () => entries.slice()
   });
 }
 

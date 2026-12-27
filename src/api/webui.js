@@ -61,18 +61,31 @@ function dto(root, runs) {
       episodes: episodesFromLinks(run.rarLinks, root.seasonNumber), startedAt: iso(run.startedAt)}))};
 }
 
-function createWebuiRouter({repository, orchestrator}) {
+function createWebuiRouter({repository, orchestrator, logger}) {
   const router = express.Router();
   router.use(express.json({limit: '32kb'}));
+  router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  router.get('/logs', (req, res) => res.json({level: logger.level(), entries: logger.list()}));
+  router.get('/log-level', (req, res) => res.json({level: logger.level()}));
+  router.patch('/log-level', (req, res) => {
+    if (!mutationAllowed(req, res)) return;
+    if (Object.keys(req.body || {}).length !== 1 || !['error', 'warn', 'info', 'debug'].includes(req.body.level)) {
+      return res.status(400).json({error: 'invalid_log_level'});
+    }
+    res.json({level: logger.setLevel(req.body.level)});
+  });
   router.get('/follows', async (req, res, next) => {
     try { const roots = await repository.listRoots();
       res.json(await Promise.all(roots.map(async root => dto(root, await repository.listRuns(root.rootWorkflowId))))); }
     catch (error) { next(error); }
   });
+  function mutationAllowed(req, res) {
+    if (req.get('x-requested-with') === 'XMLHttpRequest') return true;
+    res.status(403).json({error: 'follow_request_forbidden'});
+    return false;
+  }
   function mutation(req, res, next) {
-    if (req.get('x-requested-with') !== 'XMLHttpRequest') {
-      return res.status(403).json({error: 'follow_request_forbidden'});
-    }
+    if (!mutationAllowed(req, res)) return;
     if (!isWorkflowId(req.params.rootWorkflowId)) return res.status(404).json({error: 'follow_not_found'});
     if (orchestrator.isBusy?.(req.params.rootWorkflowId)) return res.status(409).json({error: 'follow_busy'});
     next();
@@ -87,6 +100,14 @@ function createWebuiRouter({repository, orchestrator}) {
       res.json({rootWorkflowId: root.rootWorkflowId, followEnabled: root.followEnabled});
     } catch (error) { next(error); }
   });
+  router.delete('/follows/:rootWorkflowId', mutation, async (req, res, next) => {
+    try {
+      if (!await repository.purge(req.params.rootWorkflowId)) {
+        return res.status(404).json({error: 'follow_not_found'});
+      }
+      res.status(204).end();
+    } catch (error) { next(error); }
+  });
   for (const [path, method] of Object.entries({
     'check-sites': 'checkSites', 'check-emby': 'checkEmby', 'update-calendar': 'updateCalendar'
   })) router.post(`/follows/:rootWorkflowId/${path}`, mutation, async (req, res, next) => {
@@ -98,7 +119,9 @@ function createWebuiRouter({repository, orchestrator}) {
   });
   router.post('/follows/:rootWorkflowId/resume', mutation, async (req, res, next) => {
     try {
-      const result = await orchestrator.resume(req.params.rootWorkflowId, req.body?.state);
+      const state = req.body?.state;
+      if (!['active', 'waiting_emby'].includes(state)) return res.status(400).json({error: 'invalid_request'});
+      const result = await orchestrator.resume(req.params.rootWorkflowId, state);
       if (result === 'busy') return res.status(409).json({error: 'follow_busy'});
       res.json({result});
     } catch (error) { next(error); }

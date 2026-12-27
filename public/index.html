@@ -8,7 +8,15 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="page-header"><h1>Follow</h1></header>
+  <header class="page-header">
+    <h1>Follow</h1>
+    <div class="log-tools">
+      <label for="log-level">Livello log</label>
+      <select id="log-level" disabled><option>error</option><option>warn</option><option>info</option><option>debug</option></select>
+      <button id="open-log" type="button">Apri log</button>
+      <span id="log-feedback" role="status" hidden></span>
+    </div>
+  </header>
   <main>
     <p id="feedback" role="status">Caricamento…</p>
     <div id="follows"></div>
@@ -17,12 +25,37 @@
   <template id="follow-template">
     <details class="follow-card">
       <summary class="follow-summary">
-        <h2></h2>
-        <span class="state tv-badge"></span>
+        <div class="summary-content">
+          <h2></h2>
+          <span class="summary-badges">
+            <span class="episode-progress tv-badge"></span>
+            <span class="state tv-badge"></span>
+          </span>
+        </div>
       </summary>
       <div class="follow-body">
-        <p class="follow-error error" hidden></p>
+        <nav class="actions" aria-label="Azioni Follow">
+          <button type="button" class="action-resume" data-action="resume" aria-expanded="false">Riprendi</button>
+          <button type="button" data-action="update-calendar">Controlla JustWatch</button>
+          <button type="button" data-action="check-emby">Controlla Emby</button>
+          <button type="button" data-action="check-sites">Controlla siti</button>
+          <button type="button" class="action-remove" data-action="remove">Rimuovi</button>
+          <button type="button" class="action-toggle" data-action="toggle"></button>
+        </nav>
+        <div class="resume-options" hidden>
+          <button type="button" data-action="resume-sites">Riprendi siti</button>
+          <button type="button" data-action="resume-emby">Riprendi Emby</button>
+        </div>
+        <p class="action-feedback" role="status" hidden></p>
+        <section class="follow-error error" aria-label="Ultimo errore" hidden></section>
         <p class="next-check" hidden></p>
+        <section class="run-overview" aria-label="Episodi inviati e avanzamento">
+          <dl class="submitted-episodes"><dt>Episodi inviati</dt><dd></dd></dl>
+          <div class="run-progress-row" hidden>
+            <progress class="run-progress" aria-label="Episodi distinti nei run sul totale della stagione"></progress>
+            <span class="run-progress-count" aria-hidden="true"></span>
+          </div>
+        </section>
         <section>
           <h3>Sorgenti</h3>
           <ul class="sources"></ul>
@@ -32,43 +65,32 @@
           <h3>Calendario JustWatch</h3>
           <p class="tv-caption calendar-check" hidden></p>
           <dl class="tv-stats" hidden>
-            <div><dt>Episodi totali</dt><dd class="tv-stat-value episode-count"></dd></div>
             <div><dt>Disponibili</dt><dd class="tv-stat-value tv-green available-count"></dd></div>
             <div><dt>Programmati</dt><dd class="tv-stat-value tv-blue scheduled-count"></dd></div>
           </dl>
-          <div class="tv-progress" aria-hidden="true" hidden>
-            <span class="tv-progress-released"></span>
-            <span class="tv-progress-upcoming"></span>
-          </div>
           <p class="tv-caption calendar-empty" hidden>Nessun episodio da mostrare.</p>
-          <table class="tv-table" aria-label="Calendario JustWatch e run per episodio">
-            <thead>
-              <tr>
+          <table role="table" class="tv-table" aria-label="Calendario JustWatch e run per episodio">
+            <thead role="rowgroup">
+              <tr role="row">
                 <th scope="col">Episodio</th>
                 <th scope="col">Data</th>
                 <th scope="col">Stato JW</th>
                 <th scope="col">Scaricato</th>
+                <th scope="col">Emby</th>
               </tr>
             </thead>
-            <tbody></tbody>
+            <tbody role="rowgroup"></tbody>
           </table>
         </section>
 
-        <section>
-          <h3>Storico run</h3>
-          <ul class="runs"></ul>
-        </section>
-        <nav class="actions" aria-label="Azioni Follow">
-          <button type="button" data-action="check-sites">Controlla siti</button>
-          <button type="button" data-action="check-emby">Controlla Emby</button>
-          <button type="button" data-action="update-calendar">Aggiorna calendario</button>
-          <button type="button" data-action="resume" data-state="active">Riprendi siti</button>
-          <button type="button" data-action="resume" data-state="waiting_emby">Riprendi Emby</button>
-          <button type="button" data-action="toggle"></button>
-        </nav>
-        <p class="action-feedback" role="status" hidden></p>
       </div>
     </details>
   </template>
+<dialog id="follow-log" aria-labelledby="log-title">
+  <div class="log-heading"><h2 id="log-title">Log Follow</h2><form method="dialog"><button>Chiudi</button></form></div>
+  <p class="tv-caption">Eventi recenti del servizio</p>
+  <div class="log-filters"><label>Cerca <input id="log-search" type="search"></label><button id="refresh-log" type="button">Aggiorna</button></div>
+  <pre id="log-lines" aria-live="polite"></pre>
+</dialog>
 </body>
 </html>
