@@ -57,7 +57,7 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
         try { run = await repository.appendRun({rootWorkflowId, ...result}); }
         catch (error) { throw Object.assign(error, {phase: 'record', detail: detail(error)}); }
         await repository.markWaitingEmby(rootWorkflowId, {baseline, checkedAt,
-          nextCheckAt: new Date(checkedAt.getTime() + embyCheckIntervalMinutes * MINUTE)});
+          nextCheckAt: new Date(new Date(run.startedAt).getTime() + embyCheckIntervalMinutes * MINUTE)});
         await notify(formatFollowRunStarted({root, run, packages: groups}));
         return 'started';
       });

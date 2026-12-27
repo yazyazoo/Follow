@@ -1,33 +1,50 @@
 const cronModule = require('node-cron');
 
-function createScheduler({repository, orchestrator, cron, timezone, logger, schedule = cronModule.schedule}) {
+// This tick checks database deadlines. The Emby interval itself is set by the orchestrator.
+const EMBY_DUE_CRON = '* * * * *';
+
+function exclusiveTick(operation, logger, failureMessage) {
   let running = false;
-  let task = null;
-  async function tick(at = new Date()) {
+  return async function tick() {
     if (running) return 'busy';
     running = true;
     try {
-      const siteRoots = await repository.listDueSites(at);
-      const embyRoots = await repository.listDueEmby(at);
-      const calendarRoots = await repository.listCalendarDue(at);
-      for (const root of siteRoots) await orchestrator.checkSites(root.rootWorkflowId, {dueAt: at});
-      for (const root of embyRoots) await orchestrator.checkEmby(root.rootWorkflowId);
-      for (const root of calendarRoots) await orchestrator.updateCalendar(root.rootWorkflowId);
+      await operation(new Date());
       return 'completed';
     } catch (error) {
-      logger.error('follow_tick_failed', {detail: error?.message || String(error)});
+      logger.error(failureMessage, {detail: error?.message || String(error)});
       return 'error';
     } finally {
       running = false;
     }
-  }
+  };
+}
+
+function createScheduler({repository, orchestrator, cron, timezone, logger, schedule = cronModule.schedule}) {
+  let automationTask = null;
+  let embyTask = null;
+  const tickAutomation = exclusiveTick(async at => {
+    const siteRoots = await repository.listDueSites(at);
+    const calendarRoots = await repository.listCalendarDue(at);
+    for (const root of siteRoots) await orchestrator.checkSites(root.rootWorkflowId, {dueAt: at});
+    for (const root of calendarRoots) await orchestrator.updateCalendar(root.rootWorkflowId);
+  }, logger, 'follow_tick_failed');
+  const tickEmby = exclusiveTick(async at => {
+    const roots = await repository.listDueEmby(at);
+    for (const root of roots) await orchestrator.checkEmby(root.rootWorkflowId);
+  }, logger, 'follow_emby_tick_failed');
+
   return {
-    start() {
-      if (!task) task = schedule(cron, tick, {timezone});
-      return task;
+    start({automationEnabled}) {
+      if (!embyTask) embyTask = schedule(EMBY_DUE_CRON, tickEmby, {timezone});
+      if (automationEnabled && !automationTask) automationTask = schedule(cron, tickAutomation, {timezone});
     },
-    stop() { task?.stop(); task = null; },
-    tick
+    stop() {
+      embyTask?.stop();
+      automationTask?.stop();
+      embyTask = null;
+      automationTask = null;
+    }
   };
 }
 

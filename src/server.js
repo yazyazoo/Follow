@@ -22,7 +22,7 @@ function buildRuntime(config = loadConfig()) {
   const logger = createLogger({level: config.logging.level, output});
   const database = createDatabase({url: config.database.url});
   const repository = new FollowRepository({db: database,
-    siteWaitDays: config.scheduler.siteWaitDays});
+    siteWaitDays: config.scheduler.siteWaitDays, embyCheckIntervalMinutes: config.scheduler.embyCheckIntervalMinutes});
   const reader = createLandingReader({sites: adapters, credentialsFile: config.sites.credentialsFile,
     attempts: config.browser.attempts, attemptTimeoutMs: config.browser.attemptTimeoutMs,
     executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,
@@ -61,7 +61,7 @@ async function startServer({config, app, scheduler, database, logger}) {
     server = app.listen(config.server.port, config.server.host, resolve);
     server.once?.('error', reject);
   });
-  if (config.scheduler.enabled) scheduler.start();
+  scheduler.start({automationEnabled: config.scheduler.enabled});
   logger.info('follow_started', {host: config.server.host, port: config.server.port});
   let closed = false;
   return {server, logger, async close() {

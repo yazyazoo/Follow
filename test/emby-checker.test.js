@@ -31,6 +31,21 @@ test('reconfirms TMDB and completes only with full Emby coverage', async () => {
   assert.equal(tmdbCalls, 1);
 });
 
+test('waits for both explicitly selected episodes before completing the season', async () => {
+  const expectedRun = {...root, expectedRunEpisodes: [2, 3]};
+  let present = [1, 2];
+  let total = 2;
+  const checker = createEmbyChecker({emby: {async getSeasonItems() { return items(present); }},
+    tmdb: {async getSeasonEpisodeCount() { return total; }}});
+  assert.deepEqual(await checker.checkEmby(expectedRun), {state: 'waiting', coverage: {episodes: [1, 2]}});
+  present = [1, 3];
+  total = 3;
+  assert.deepEqual(await checker.checkEmby(expectedRun), {state: 'waiting', coverage: {episodes: [1, 3]}});
+  present = [1, 2, 3];
+  assert.deepEqual(await checker.checkEmby(expectedRun),
+    {state: 'completed', coverage: {episodes: [1, 2, 3]}, totalEpisodes: 3});
+});
+
 test('old registrations without submitted episodes are not checked retroactively', async () => {
   let embyCalls = 0;
   const checker = createEmbyChecker({emby: {async getSeasonItems() { embyCalls++; return items([]); }},

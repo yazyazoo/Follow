@@ -21,16 +21,16 @@ function createEmbyChecker({emby, tmdb}) {
         return {state: 'active', coverage: null, legacy: true};
       }
       const current = await coverage(root);
+      const expected = root.expectedRunEpisodes;
+      if (Array.isArray(expected)) {
+        const present = new Set(current.coverage.episodes);
+        if (!expected.every(number => present.has(number))) return {state: 'waiting', coverage: current.coverage};
+      }
       const totalEpisodes = await tmdb.getSeasonEpisodeCount(root);
       if (isEmbySeasonComplete({...criteria(root), expectedEpisodes: totalEpisodes}, current.items)) {
         return {state: 'completed', coverage: current.coverage, totalEpisodes};
       }
-      if (Array.isArray(root.expectedRunEpisodes)) {
-        const present = new Set(current.coverage.episodes);
-        return root.expectedRunEpisodes.every(number => present.has(number))
-          ? {state: 'active', coverage: current.coverage}
-          : {state: 'waiting', coverage: current.coverage};
-      }
+      if (Array.isArray(expected)) return {state: 'active', coverage: current.coverage};
       const baseline = Array.isArray(root.embyBaseline?.episodes) ? root.embyBaseline.episodes : [];
       return sameNumbers(current.coverage.episodes, baseline)
         ? {state: 'waiting', coverage: current.coverage}

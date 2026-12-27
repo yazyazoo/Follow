@@ -154,8 +154,9 @@ function sameRegistration(row, input) {
 }
 
 class FollowRepository {
-  constructor({db, now = () => new Date(), siteWaitDays = DEFAULT_SITE_WAIT_DAYS}) {
+  constructor({db, now = () => new Date(), siteWaitDays = DEFAULT_SITE_WAIT_DAYS, embyCheckIntervalMinutes}) {
     this.db = db;
+    this.embyCheckIntervalMinutes = embyCheckIntervalMinutes;
     this.now = now;
     this.siteWaitDays = siteWaitDays;
   }
@@ -186,7 +187,7 @@ class FollowRepository {
         root.seasonNumber,
         waiting ? 'waiting_emby' : 'active',
         waiting ? null : now,
-        waiting ? now : null,
+        waiting ? new Date(root.startedAt.getTime() + this.embyCheckIntervalMinutes * 60_000) : null,
         root.submittedEpisodes === null ? null : JSON.stringify(root.submittedEpisodes),
         now,
         root.startedAt

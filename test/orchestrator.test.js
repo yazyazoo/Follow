@@ -13,7 +13,7 @@ function fixture(overrides = {}) {
   const repository = {
     async getRoot() { events.push('load'); return current; },
     async scheduleNextSiteCheck(id, input) { events.push(['next-site', id, input]); },
-    async appendRun(input) { events.push(['append', input]); return {...input, runNumber: 2}; },
+    async appendRun(input) { events.push(['append', input]); return {...input, startedAt: new Date(input.startedAt), runNumber: 2}; },
     async markWaitingEmby(id, input) { events.push(['waiting-emby', id, input]); },
     async markEmbyWaiting(id, input) { events.push(['still-waiting', id, input]); },
     async markActive(id, input) { events.push(['active', id, input]); },
@@ -47,12 +47,20 @@ test('captures Emby baseline before one workflow and records it immediately afte
   const f = fixture({scanner: {async scanSources() { f.events.push('scan'); return groups; }},
     checker: {async captureCoverage() { f.events.push('baseline'); return {episodes: [1]}; }},
     runner: {async runWorkflow() { f.events.push('workflow'); return {workflowId: 'child-2',
-      rarLinks: groups[0].links, startedAt: '2026-12-18T01:01:00.000Z'}; }}});
+      rarLinks: groups[0].links, startedAt: '2026-12-18T01:01:00.456Z'}; }}});
   assert.equal(await f.orchestrator.checkSites('root-1'), 'started');
   assert.deepEqual(f.events.slice(0, 5).map(event => Array.isArray(event) ? event[0] : event),
     ['load', 'scan', 'baseline', 'workflow', 'append']);
-  assert.equal(f.events[5][0], 'waiting-emby');
+  assert.deepEqual(f.events[5], ['waiting-emby', 'root-1', {baseline: {episodes: [1]}, checkedAt: now,
+    nextCheckAt: new Date('2026-12-18T01:06:00.456Z')}]);
   assert.equal(f.events[6][0], 'notify');
+});
+
+test('waiting for Emby schedules another check five minutes after the last check', async () => {
+  const f = fixture({root: {status: 'waiting_emby'}});
+  assert.equal(await f.orchestrator.checkEmby('root-1'), 'waiting');
+  assert.deepEqual(f.events.at(-1), ['still-waiting', 'root-1', {coverage: {episodes: [1]}, checkedAt: now,
+    nextCheckAt: new Date('2026-12-18T01:05:00.000Z')}]);
 });
 
 test('Emby alone moves waiting to active and never queries TaskFlow', async () => {

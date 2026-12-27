@@ -37,7 +37,7 @@ function registration(id, overrides = {}) {
 before(async () => {
   await resetDatabase();
   db = createDatabase({url: databaseUrl});
-  repository = new FollowRepository({db, now: () => NOW});
+  repository = new FollowRepository({db, now: () => NOW, embyCheckIntervalMinutes: 5});
 });
 
 after(async () => db?.close());
@@ -50,7 +50,7 @@ test('registration is idempotent and selects the initial state from submittedEpi
   assert.equal(first.created, true);
   assert.equal(duplicate.created, false);
   assert.equal(first.root.status, 'waiting_emby');
-  assert.equal(first.root.nextEmbyCheckAt.toISOString(), NOW.toISOString());
+  assert.equal(first.root.nextEmbyCheckAt.toISOString(), '2026-12-18T11:05:00.000Z');
   assert.deepEqual(first.root.expectedRunEpisodes, [0, 1, 2]);
   assert.equal(first.root.nextSiteCheckAt, null);
   await assert.rejects(repository.register({...input, registration: {...input.registration, title: 'Changed'}}),
