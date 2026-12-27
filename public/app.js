@@ -333,7 +333,7 @@ list.addEventListener('click', async event => {
   }
   const removing = action === 'remove';
   const toggling = action === 'toggle';
-  if (removing && !window.confirm('Rimuovere ' + card.querySelector('h2').textContent + ' e il relativo storico run?')) return;
+  if (removing && !window.confirm('Rimuovere dal database tutti i record di ' + card.querySelector('h2').textContent + ', inclusi tutti i run?')) return;
 
   const state = { 'resume-sites': 'active', 'resume-emby': 'waiting_emby' }[action];
   const suffix = removing || toggling ? '' : '/' + (state ? 'resume' : action);
