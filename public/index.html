@@ -35,26 +35,22 @@
       </summary>
       <div class="follow-body">
         <nav class="actions" aria-label="Azioni Follow">
-          <button type="button" class="action-resume" data-action="resume" aria-expanded="false">Riprendi</button>
-          <button type="button" data-action="update-calendar">Controlla JustWatch</button>
-          <button type="button" data-action="check-emby">Controlla Emby</button>
-          <button type="button" data-action="check-sites">Controlla siti</button>
+          <button type="button" class="action-resume" data-action="resume" aria-expanded="false">Sblocca Follow</button>
+          <button type="button" data-action="update-calendar">Aggiorna calendario JustWatch</button>
+          <button type="button" data-action="check-emby">Controlla Emby ora</button>
+          <button type="button" data-action="check-sites">Controlla siti ora</button>
           <button type="button" class="action-remove" data-action="remove">Rimuovi</button>
           <button type="button" class="action-toggle" data-action="toggle"></button>
         </nav>
         <div class="resume-options" hidden>
-          <button type="button" data-action="resume-sites">Riprendi siti</button>
-          <button type="button" data-action="resume-emby">Riprendi Emby</button>
+          <button type="button" data-action="resume-sites">Sblocca per i siti</button>
+          <button type="button" data-action="resume-emby">Sblocca per Emby</button>
         </div>
         <p class="action-feedback" role="status" hidden></p>
         <section class="follow-error error" aria-label="Ultimo errore" hidden></section>
         <p class="next-check" hidden></p>
-        <section class="run-overview" aria-label="Episodi inviati e avanzamento">
+        <section class="run-overview" aria-label="Episodi inviati">
           <dl class="submitted-episodes"><dt>Episodi inviati</dt><dd></dd></dl>
-          <div class="run-progress-row" hidden>
-            <progress class="run-progress" aria-label="Episodi distinti nei run sul totale della stagione"></progress>
-            <span class="run-progress-count" aria-hidden="true"></span>
-          </div>
         </section>
         <section>
           <h3>Sorgenti</h3>
@@ -64,10 +60,21 @@
         <section class="tv-card">
           <h3>Calendario JustWatch</h3>
           <p class="tv-caption calendar-check" hidden></p>
-          <dl class="tv-stats" hidden>
-            <div><dt>Disponibili</dt><dd class="tv-stat-value tv-green available-count"></dd></div>
-            <div><dt>Programmati</dt><dd class="tv-stat-value tv-blue scheduled-count"></dd></div>
-          </dl>
+          <div class="season-progress" hidden>
+            <dl class="tv-stats">
+              <div><dt>Episodi totali</dt><dd class="tv-stat-value season-count"></dd></div>
+              <div><dt>Già usciti su JW</dt><dd class="tv-stat-value tv-green available-count"></dd></div>
+              <div><dt>Date future JW</dt><dd class="tv-stat-value tv-blue scheduled-count"></dd></div>
+              <div><dt>Episodi nei run</dt><dd class="tv-stat-value tv-violet run-count"></dd></div>
+            </dl>
+            <div class="episode-bar" role="img"></div>
+            <ul class="episode-legend" aria-label="Legenda colori">
+              <li><span class="episode-swatch segment-run"></span> Nei run</li>
+              <li><span class="episode-swatch segment-available"></span> Usciti su JW, fuori dai run</li>
+              <li><span class="episode-swatch segment-scheduled"></span> Programmati su JW, fuori dai run</li>
+              <li><span class="episode-swatch segment-unknown"></span> In attesa</li>
+            </ul>
+          </div>
           <p class="tv-caption calendar-empty" hidden>Nessun episodio da mostrare.</p>
           <table role="table" class="tv-table" aria-label="Calendario JustWatch e run per episodio">
             <thead role="rowgroup">

@@ -167,15 +167,19 @@ button:disabled { opacity: .6; cursor: wait; }
 .log-tools { font-size: .87rem; }
 .cell-label { color: var(--muted); font-size: .85rem; }
 .follow-body { gap: .85rem; }
-.tv-stats { display: flex; flex-wrap: wrap; gap: .45rem 1.5rem; margin-block: .6rem; }
-.tv-stats div { display: flex; align-items: baseline; gap: .48rem; }
-.tv-stat-value { font-size: 1.05rem; margin: 0; }
-.run-progress-row { display: flex; align-items: center; gap: .65rem; margin-top: .25rem; }
-.run-progress { flex: 1; min-width: 0; height: 7px; appearance: none; border: 0; border-radius: 6px; background: #303030; }
-.run-progress::-webkit-progress-bar { background: #303030; border-radius: 6px; }
-.run-progress::-webkit-progress-value { background: #16a34a; border-radius: 6px; }
-.run-progress::-moz-progress-bar { background: #16a34a; border-radius: 6px; }
-.run-progress-count { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.tv-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem 1rem; margin-block: .8rem; }
+.tv-stat-value { font-size: 1.55rem; margin-top: .2rem; }
+.tv-violet { color: #c4a6ff; }
+.episode-bar { display: flex; gap: 4px; height: 11px; border-radius: 8px; overflow: hidden; }
+.episode-bar > span { flex-basis: 0; min-width: 0; }
+.segment-run { background: #9c76ef; }
+.segment-available { background: #16a34a; }
+.segment-scheduled { background: #3b82f6; }
+.segment-unknown { background: #5c626f; }
+.episode-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; list-style: none; padding: 0; margin: .55rem 0 0; color: var(--muted); font-size: .79rem; }
+.episode-legend li { display: flex; align-items: baseline; gap: .35rem; }
+.episode-swatch { display: inline-block; flex: 0 0 .58rem; height: .58rem; border-radius: 2px; }
+@media (max-width: 560px) { .tv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tv-stat-value { font-size: 1.2rem; } }
 .tv-table thead th:nth-child(1) { width: 15%; }
 .tv-table thead th:nth-child(2) { width: 19%; }
 .tv-table thead th:nth-child(3) { width: 21%; }

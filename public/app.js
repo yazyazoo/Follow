@@ -147,11 +147,33 @@ function renderCalendar(card, root, runs) {
   }
 
   if (!rows.length) return;
-  const available = rows.filter(row => row.state[1] === 'available').length;
-  const scheduled = rows.filter(row => row.state[1] === 'scheduled').length;
-  card.querySelector('.tv-stats').hidden = false;
-  card.querySelector('.available-count').textContent = available;
-  card.querySelector('.scheduled-count').textContent = scheduled;
+  const available = rows.filter(row => row.state[1] === 'available');
+  const scheduled = rows.filter(row => row.state[1] === 'scheduled');
+  const runEpisodes = rows.filter(row => row.run).length;
+  const availableOutsideRuns = available.filter(row => !row.run).length;
+  const scheduledOutsideRuns = scheduled.filter(row => !row.run).length;
+  const waiting = rows.length - runEpisodes - availableOutsideRuns - scheduledOutsideRuns;
+  const unreleased = rows.length - available.length;
+  card.querySelector('.season-progress').hidden = false;
+  card.querySelector('.season-count').textContent = rows.length;
+  card.querySelector('.available-count').textContent = available.length;
+  card.querySelector('.scheduled-count').textContent = unreleased ? scheduled.length + ' / ' + unreleased : '0';
+  card.querySelector('.run-count').textContent = runEpisodes;
+  const bar = card.querySelector('.episode-bar');
+  const parts = [
+    ['run', 'Nei run', runEpisodes],
+    ['available', 'Usciti su JW, fuori dai run', availableOutsideRuns],
+    ['scheduled', 'Programmati su JW, fuori dai run', scheduledOutsideRuns],
+    ['unknown', 'In attesa', waiting]
+  ];
+  for (const [kind, label, count] of parts) {
+    if (!count) continue;
+    const segment = element('span', null, 'segment-' + kind);
+    segment.style.flexGrow = String(count);
+    segment.title = label + ' ' + count;
+    bar.append(segment);
+  }
+  bar.setAttribute('aria-label', parts.map(([, label, count]) => label + ' ' + count).join(', '));
 }
 
 function renderActions(card, root) {
@@ -219,13 +241,6 @@ function render(root, open) {
   const submitted = [...new Set(runs.flatMap(run => run.episodes || []))].sort((a, b) => a - b);
   card.querySelector('.submitted-episodes dd').textContent = submitted
     .map(number => episodeCode(root.seasonNumber, number)).join(', ') || '—';
-  if (root.expectedEpisodeCount > 0) {
-    const progress = card.querySelector('.run-progress');
-    progress.max = root.expectedEpisodeCount;
-    progress.value = submitted.length;
-    card.querySelector('.run-progress-count').textContent = submitted.length + ' / ' + root.expectedEpisodeCount;
-    card.querySelector('.run-progress-row').hidden = false;
-  }
   const sources = (root.sources || []).map(sourceRow);
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
   renderCalendar(card, root, runs);
@@ -286,6 +301,10 @@ list.addEventListener('click', async event => {
   try {
     const data = await apiRequest(path, options);
     if (removing) message = 'Follow rimosso.';
+    if (state && data?.result === state) {
+      const next = state === 'active' ? 'Controlla siti ora' : 'Controlla Emby ora';
+      message = 'Follow sbloccato. Usa «' + next + '» per avviare subito il controllo.';
+    }
     if (data?.result === 'skipped') message = 'Azione non disponibile per lo stato attuale.';
     if (data?.result === 'error') {
       message = action === 'update-calendar' ? 'Aggiornamento JustWatch non riuscito.' : 'Azione non riuscita.';
