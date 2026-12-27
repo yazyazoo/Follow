@@ -98,3 +98,14 @@ test('runtime environment prepends only private Brave library paths', () => {
   assert.match(env.LD_LIBRARY_PATH, /^\/runtime\/brave\/lib\/usr\/lib\/x86_64-linux-gnu:/);
   assert.match(env.LD_LIBRARY_PATH, /:\/old$/);
 });
+
+test('Linux Brave uses the private runtime as HOME instead of an inherited root directory', () => {
+  const {browserEnvironment} = require('../src/browser/runtime-env');
+  const baseEnv = {HOME: '/root', PATH: '/bin'};
+  const options = {runtimeDir: '/runtime/brave', arch: 'x64', baseEnv};
+  const env = browserEnvironment({...options, platform: 'linux'});
+  assert.equal(env.HOME, '/runtime/brave');
+  assert.equal(env.PATH, '/bin');
+  assert.equal(baseEnv.HOME, '/root');
+  assert.equal(browserEnvironment({...options, platform: 'win32'}).HOME, '/root');
+});
