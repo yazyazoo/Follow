@@ -37,6 +37,8 @@ services:
 
 Nello stack base nessuna porta host è pubblicata. Il DB e il profilo persistono nei volumi `postgres-data` e `brave-profile`. `docker compose down` ferma lo stack conservando i volumi.
 
+Per usare credenziali siti diverse da quelle di esempio nella prova locale, impostare `FOLLOW_SITES_CREDENTIALS_HOST_FILE` con il percorso al JSON. Compose monta il file in sola lettura.
+
 ## Collaudo locale
 
 Su Docker Desktop con `postgres:19.0-bookworm` sono stati verificati build, migration `001` e `002`, WebUI e API autenticate, avvio di Brave e persistenza dei due volumi dopo la ricreazione. Lo schema `follow_runs` coincide con quello già rilevato sulla seedbox. La suite completa ha superato 81 test sul database separato.
@@ -55,10 +57,33 @@ docker @composeTest down --volumes
 
 Il comando di pulizia rimuove i soli volumi di quel progetto di test.
 
-## Configurazione operativa
+## Stack Portainer su Hetzner
 
-- Conservare env, password amministrativa e credenziali siti in file protetti. Usare `FOLLOW_SITES_CREDENTIALS_HOST_FILE` per indicare il JSON reale. Il file viene montato in sola lettura. Su Linux il container Follow accede al profilo Brave e al JSON tramite l’utente `node`, UID 1000.
-- Su Hetzner, l’override di rete potrà collegare `edge` alla rete Docker esterna `rp-proxy`. La rete `database` resta privata, con PostgreSQL e il servizio di migration. Tenere il bind HTTP di Follow su `0.0.0.0:3210` nel container.
-- Mantenere `FOLLOW_AUTOMATION_ENABLED=false` per lasciare fermi siti e calendario. Emby continua a verificare i run in attesa.
-- Per il trasferimento usare `FOLLOW_MAINTENANCE_MODE=true`. Il listener `FOLLOW_OPERATOR_PORT=3211` si raggiunge solo su loopback nel container. Le porte restano senza pubblicazione. Vedere [manutenzione e snapshot](api.md#manutenzione-e-trasferimento-nativo).
-- Le migration in Compose creano lo schema. Il trasferimento dei record esistenti passa dall’API privata nativa. TaskFlow e JDownloader restano sulla seedbox.
+Usare [`compose.portainer.yaml`](../compose.portainer.yaml) nello stack `follow-service` su Portainer, ambiente `local` (ID 3). L’immagine Follow deve essere già caricata sul Docker di Hetzner. In Portainer impostare `FOLLOW_IMAGE` con l’ID completo `sha256:…` dell’immagine verificata sul server, ottenibile con `docker image inspect --format '{{.Id}}' <tag>`. Lo stesso ID è usato da `follow` e `migrate`. PostgreSQL 19.0 usa il digest ufficiale fissato nel template.
+
+- `FOLLOW_HOST_DIRECTORY` ha valore predefinito `/mnt/shared/applications/follow-service`. I percorsi di bind sono assoluti sul nodo Docker.
+- `FOLLOW_DATABASE_SUBNET` ha valore predefinito `10.254.27.0/28`, la sottorete privata assegnata al database di Follow su Hetzner. Per una nuova installazione, verificare che la sottorete scelta sia libera.
+- Solo `follow` è anche sulla rete esterna `rp-proxy`, con alias `follow-service` e porta interna `3210`. L’API operatore ascolta su `127.0.0.1:3211` nel container. Lo stack non pubblica porte host.
+- `migrate` parte quando PostgreSQL è pronto. Follow parte dopo il completamento delle migration. I dati PostgreSQL e il profilo Brave persistono in volumi dedicati.
+
+### File sul nodo Docker
+
+Preparare i file sotto `FOLLOW_HOST_DIRECTORY` prima di creare o aggiornare lo stack. Conservare la directory radice e `config/` con permessi `0700`, di proprietà dell’utente di deploy.
+
+| Percorso | Contenuto e permessi |
+| --- | --- |
+| `config/follow.env` | Env operativo dell’app, mode `0600`. Partire dall’[env di esempio](../config/follow-docker.env.example), sostituire i placeholder e omettere le tre variabili del solo Compose locale `FOLLOW_DB_PASSWORD`, `FOLLOW_POSTGRES_ADMIN_SECRET_FILE` e `FOLLOW_SITES_CREDENTIALS_HOST_FILE`. Tenere i percorsi Brave sotto `/var/lib/follow/brave` e `FOLLOW_SITES_CREDENTIALS_FILE=/run/follow/sites-credentials.json`. |
+| `config/db.env` | Mode `0600`. Contiene solo `DATABASE_URL=postgres://follow_service:<password-url-safe>@postgres:5432/follow_service`. Montato su Follow e migration. |
+| `config/sites-credentials.json` | Credenziali siti, mode `0600`, montate in sola lettura. I tre file letti da Follow devono appartenere all’UID `1000` del container. |
+| `config/postgres-admin.secret` e `config/postgres-app.secret` | Una password per file, montati solo in PostgreSQL. Il secondo contiene la stessa password di `db.env`. I file hanno mode `0444` sotto `config/` protetta, così PostgreSQL può leggerli anche dopo il passaggio all’utente non root. |
+| `bootstrap/10-follow-role.sh` e `bootstrap/10-follow-role.sql` | Copiare lo [script](../docker/postgres/10-follow-role.sh) e il [file SQL](../docker/postgres/10-follow-role.sql) dal repository, mode `0644`. L’entrypoint PostgreSQL carica lo script al primo avvio del volume per creare il ruolo applicativo. |
+
+Per un primo avvio in manutenzione, impostare `FOLLOW_ENABLED=true`, `FOLLOW_SERVER_HOST=0.0.0.0`, `FOLLOW_SERVER_PORT=3210`, `FOLLOW_OPERATOR_PORT=3211`, `FOLLOW_MAINTENANCE_MODE=true` e `FOLLOW_AUTOMATION_ENABLED=false`. Con manutenzione disattivata e automazione ancora su `false`, il solo scheduler attivo è quello di Emby. L’operatore può usare l’API snapshot tramite una sessione nel container. [Manutenzione e snapshot](api.md#manutenzione-e-trasferimento-nativo)
+
+Convalidare il template con le stesse variabili impostate in Portainer:
+
+```sh
+docker compose --project-name follow-service -f compose.portainer.yaml config --quiet
+```
+
+Dopo un deploy autorizzato, verificare che PostgreSQL e Follow siano `healthy`, che `migrate` sia uscito con codice `0` e che la WebUI risponda sulla rete privata. Nginx Proxy Manager è gestito a parte. L’host `follow.redprimrose.mov` instrada la WebUI e il POST esatto `/api/follow/follows` verso `follow-service:3210`. TaskFlow e JDownloader restano sulla seedbox.

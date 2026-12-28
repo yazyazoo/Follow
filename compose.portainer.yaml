@@ -1,0 +1,77 @@
+x-follow-image: &follow-image ${FOLLOW_IMAGE:?Impostare FOLLOW_IMAGE con ID locale o digest}
+
+services:
+  postgres:
+    image: postgres:19.0-bookworm@sha256:4883da92f5782327992f60b6ce96c4f20040c73bad8486cf8c40f9ed4c0b578b
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: follow_service
+      POSTGRES_PASSWORD_FILE: /run/follow/postgres-admin.secret
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/postgres-admin.secret:/run/follow/postgres-admin.secret:ro
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/postgres-app.secret:/run/follow/postgres-app.secret:ro
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/bootstrap/10-follow-role.sh:/docker-entrypoint-initdb.d/10-follow-role.sh:ro
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/bootstrap/10-follow-role.sql:/run/follow/10-follow-role.sql:ro
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "follow_service", "-d", "follow_service"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: *follow-image
+    pull_policy: never
+    command: ["node", "--env-file=/run/follow/db.env", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "up", "-m", "db/migrations", "-d", "DATABASE_URL"]
+    volumes:
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/db.env:/run/follow/db.env:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+    restart: "no"
+
+  follow:
+    image: *follow-image
+    pull_policy: never
+    command: ["node", "--env-file=/run/follow/db.env", "--env-file=/run/follow/follow.env", "src/server.js"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: 256mb
+    volumes:
+      - brave-profile:/var/lib/follow/brave
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/db.env:/run/follow/db.env:ro
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/follow.env:/run/follow/follow.env:ro
+      - ${FOLLOW_HOST_DIRECTORY:-/mnt/shared/applications/follow-service}/config/sites-credentials.json:/run/follow/sites-credentials.json:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      edge:
+        gw_priority: 1
+        aliases: [follow-service]
+      database: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3210/').then(res => {if (res.status !== 401) process.exit(1);}).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+networks:
+  database:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${FOLLOW_DATABASE_SUBNET:-10.254.27.0/28}
+  edge:
+    external: true
+    name: rp-proxy
+
+volumes:
+  postgres-data:
+  brave-profile:
