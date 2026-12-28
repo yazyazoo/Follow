@@ -60,4 +60,5 @@ Il comando di pulizia rimuove i soli volumi di quel progetto di test.
 - Conservare env, password amministrativa e credenziali siti in file protetti. Usare `FOLLOW_SITES_CREDENTIALS_HOST_FILE` per indicare il JSON reale. Il file viene montato in sola lettura. Su Linux il container Follow accede al profilo Brave e al JSON tramite l’utente `node`, UID 1000.
 - Su Hetzner, l’override di rete potrà collegare `edge` alla rete Docker esterna `rp-proxy`. La rete `database` resta privata, con PostgreSQL e il servizio di migration. Tenere il bind HTTP di Follow su `0.0.0.0:3210` nel container.
 - Mantenere `FOLLOW_AUTOMATION_ENABLED=false` per lasciare fermi siti e calendario. Emby continua a verificare i run in attesa.
-- Le migration in Compose creano lo schema. Il trasferimento dei record esistenti seguirà il piano di export/import nativo via API. TaskFlow e JDownloader restano sulla seedbox.
+- Per il trasferimento usare `FOLLOW_MAINTENANCE_MODE=true`. Il listener `FOLLOW_OPERATOR_PORT=3211` si raggiunge solo su loopback nel container. Le porte restano senza pubblicazione. Vedere [manutenzione e snapshot](api.md#manutenzione-e-trasferimento-nativo).
+- Le migration in Compose creano lo schema. Il trasferimento dei record esistenti passa dall’API privata nativa. TaskFlow e JDownloader restano sulla seedbox.

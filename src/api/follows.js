@@ -1,14 +1,9 @@
 const express = require('express');
-const {createHash, timingSafeEqual} = require('node:crypto');
+const {sameSecret, operationalAccess} = require('./access');
 const {isWorkflowId} = require('../domain/workflow-packages');
 const {formatFollowActivated} = require('../application/notifications');
 const {normalizeRegistration, RequestError} = require('./registration');
 
-function sameSecret(actual, expected) {
-  if (typeof actual !== 'string' || typeof expected !== 'string' || !actual || !expected) return false;
-  return timingSafeEqual(createHash('sha256').update(actual).digest(),
-    createHash('sha256').update(expected).digest());
-}
 function bearer(value) { return /^Bearer\s+(.+)$/.exec(value || '')?.[1] || null; }
 function state(root) { return {rootWorkflowId: root.rootWorkflowId,
   followEnabled: root.followEnabled === true, status: root.status, lastError: root.lastError ?? null}; }
@@ -18,7 +13,7 @@ function id(value) {
   return value;
 }
 
-function createFollowsRouter({apiToken, repository, orchestrator, notify = async () => {}}) {
+function createFollowsRouter({apiToken, maintenance, repository, orchestrator, notify = async () => {}}) {
   const router = express.Router();
   router.use((req, res, next) => {
     if (!sameSecret(bearer(req.get('authorization')), apiToken)) {
@@ -27,6 +22,7 @@ function createFollowsRouter({apiToken, repository, orchestrator, notify = async
     }
     next();
   });
+  router.use(operationalAccess(maintenance));
   router.use(express.json({limit: '256kb'}));
   router.post('/follows', route(async (req, res) => {
     const result = await repository.register(normalizeRegistration(req.body));
@@ -84,4 +80,4 @@ function createFollowsRouter({apiToken, repository, orchestrator, notify = async
   return router;
 }
 
-module.exports = {createFollowsRouter, sameSecret};
+module.exports = {createFollowsRouter};

@@ -112,11 +112,16 @@ function browserEnvironment(env) {
 }
 
 function loadConfig(env = process.env) {
+  const port = integer(env, 'FOLLOW_SERVER_PORT', {max: 65535});
+  const operatorPort = env.FOLLOW_OPERATOR_PORT === undefined ? null
+    : integer(env, 'FOLLOW_OPERATOR_PORT', {max: 65535});
+  if (port === operatorPort) invalid('FOLLOW_OPERATOR_PORT');
   const config = {
     server: {
       enabled: boolean(env, 'FOLLOW_ENABLED'),
       host: required(env, 'FOLLOW_SERVER_HOST'),
-      port: integer(env, 'FOLLOW_SERVER_PORT', {max: 65535}),
+      port, operatorPort,
+      maintenance: env.FOLLOW_MAINTENANCE_MODE !== undefined && boolean(env, 'FOLLOW_MAINTENANCE_MODE'),
       apiToken: required(env, 'JSPIDER_FOLLOW_API_TOKEN'),
       webUsername: required(env, 'FOLLOW_WEB_USERNAME'),
       webPassword: required(env, 'FOLLOW_WEB_PASSWORD')

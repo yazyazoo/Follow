@@ -16,6 +16,8 @@ const {createEmbyChecker} = require('./application/emby-checker');
 const {createOrchestrator} = require('./application/orchestrator');
 const {createScheduler} = require('./scheduler');
 const {createApp} = require('./app');
+const {createOperatorApp} = require('./api/snapshot');
+const {createFollowSnapshot} = require('./snapshot');
 const {importTcsFollowRows} = require('./import-tcs-follow');
 
 function buildRuntime(config = loadConfig()) {
@@ -50,30 +52,55 @@ function buildRuntime(config = loadConfig()) {
     justWatchIntervalHours: config.scheduler.justWatchIntervalHours});
   const scheduler = createScheduler({repository, orchestrator, cron: config.scheduler.cron,
     timezone: config.scheduler.timezone, logger});
-  const app = createApp({config, repository, orchestrator,
-    notify: message => telegram.send(message), logger,
+  const activationNotifications = new Set();
+  async function notifyActivation(message) {
+    const delivery = telegram.send(message);
+    activationNotifications.add(delivery);
+    try { await delivery; }
+    finally { activationNotifications.delete(delivery); }
+  }
+  const app = createApp({config, repository, orchestrator, notify: notifyActivation, logger,
     importLegacy: rows => importTcsFollowRows({db: database, rows})});
-  return {config, app, scheduler, database, logger};
+  const operatorApp = config.server.operatorPort == null ? null : createOperatorApp({
+    server: config.server, history: createFollowSnapshot({db: database}), logger
+  });
+  const drainNotifications = () => Promise.allSettled([...activationNotifications]);
+  return {config, app, operatorApp, scheduler, database, logger, drainNotifications};
 }
 
-async function startServer({config, app, scheduler, database, logger}) {
-  if (!config.server.enabled) throw new Error('follow_disabled');
-  let server;
-  await new Promise((resolve, reject) => {
-    server = app.listen(config.server.port, config.server.host, resolve);
-    server.once?.('error', reject);
+function listen(app, port, host) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, host, error => error ? reject(error) : resolve(server));
   });
-  scheduler.start({automationEnabled: config.scheduler.enabled});
-  logger.info('follow_started', {host: config.server.host, port: config.server.port});
-  let closed = false;
-  return {server, logger, async close() {
-    if (closed) return;
-    closed = true;
-    scheduler.stop();
-    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+
+function closeListener(server) {
+  return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+
+async function startServer({config, app, operatorApp, scheduler, database, logger, drainNotifications}) {
+  if (!config.server.enabled) throw new Error('follow_disabled');
+
+  const operatorServer = operatorApp ? await listen(operatorApp, config.server.operatorPort, '127.0.0.1') : null;
+  let server;
+  try {
+    server = await listen(app, config.server.port, config.server.host);
+  } catch (error) {
+    if (operatorServer) await closeListener(operatorServer);
+    throw error;
+  }
+
+  if (!config.server.maintenance) scheduler.start({automationEnabled: config.scheduler.enabled});
+  logger.info('follow_started', {host: config.server.host, port: config.server.port,
+    maintenance: config.server.maintenance, operatorPort: config.server.operatorPort});
+  let stopping;
+  async function finish() {
+    await Promise.all([scheduler.stop(), closeListener(server), operatorServer && closeListener(operatorServer)]);
+    await drainNotifications?.();
     await database.close();
     logger.info('follow_stopped');
-  }};
+  }
+  return {server, operatorServer, logger, close: () => stopping ??= finish()};
 }
 
 async function main() {

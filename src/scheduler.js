@@ -4,20 +4,17 @@ const cronModule = require('node-cron');
 const EMBY_DUE_CRON = '* * * * *';
 
 function exclusiveTick(operation, logger, failureMessage) {
-  let running = false;
-  return async function tick() {
-    if (running) return 'busy';
-    running = true;
-    try {
-      await operation(new Date());
-      return 'completed';
-    } catch (error) {
+  let pending;
+  function tick() {
+    if (pending) return Promise.resolve('busy');
+    const at = new Date();
+    pending = Promise.resolve().then(() => operation(at)).then(() => 'completed', error => {
       logger.error(failureMessage, {detail: error?.message || String(error)});
       return 'error';
-    } finally {
-      running = false;
-    }
-  };
+    }).finally(() => { pending = null; });
+    return pending;
+  }
+  return {tick, drain: () => pending};
 }
 
 function createScheduler({repository, orchestrator, cron, timezone, logger, schedule = cronModule.schedule}) {
@@ -36,14 +33,15 @@ function createScheduler({repository, orchestrator, cron, timezone, logger, sche
 
   return {
     start({automationEnabled}) {
-      if (!embyTask) embyTask = schedule(EMBY_DUE_CRON, tickEmby, {timezone});
-      if (automationEnabled && !automationTask) automationTask = schedule(cron, tickAutomation, {timezone});
+      if (!embyTask) embyTask = schedule(EMBY_DUE_CRON, tickEmby.tick, {timezone});
+      if (automationEnabled && !automationTask) automationTask = schedule(cron, tickAutomation.tick, {timezone});
     },
     stop() {
       embyTask?.stop();
       automationTask?.stop();
       embyTask = null;
       automationTask = null;
+      return Promise.all([tickEmby.drain(), tickAutomation.drain()]);
     }
   };
 }

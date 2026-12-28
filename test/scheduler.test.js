@@ -56,3 +56,22 @@ test('Emby runs while a site check is in progress and automation ticks do not ov
   scheduler.stop();
   assert.deepEqual(calls.slice(-2), ['stop:* * * * *', 'stop:*/5 * * * *']);
 });
+
+test('stopping the scheduler waits for a tick already in progress', async () => {
+  let release;
+  let drained = false;
+  const {scheduler, tasks, calls} = fixture({checkSites: () => new Promise(resolve => { release = resolve; })});
+  scheduler.start({automationEnabled: true});
+  const active = tasks.find(task => task.cron === '*/5 * * * *').tick();
+  await new Promise(resolve => setImmediate(resolve));
+  const finished = scheduler.stop().then(() => { drained = true; });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(drained, false);
+    assert.deepEqual(calls.slice(-2), ['stop:* * * * *', 'stop:*/5 * * * *']);
+  } finally { release(); }
+  await active;
+  await finished;
+  assert.equal(drained, true);
+  assert.equal(calls.at(-1), 'calendar');
+});

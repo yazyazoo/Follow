@@ -28,6 +28,7 @@ iniziale conserva `autostart=false` e non deve eseguire `start`.
 4. Copiare privatamente env e credenziali senza stamparli. In produzione usare
    `FOLLOW_ENABLED=true`, `FOLLOW_AUTOMATION_ENABLED=false` fino al cutover. Questo switch
    disattiva siti e calendario automatici. Emby continua a verificare i run in attesa.
+   Per congelare anche Emby e le mutazioni operative durante il trasferimento usare la [modalità manutenzione](api.md#manutenzione-e-trasferimento-nativo).
 5. Preparare runtime e profilo Brave dedicati. Non cancellare lock Chromium e non copiare un profilo
    mentre il vecchio Follow lo usa.
 6. Registrare `follow-service` soltanto con `autostart=false`; uno smoke successivo richiede

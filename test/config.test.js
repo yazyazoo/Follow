@@ -109,6 +109,18 @@ test('loadConfig rejects invalid booleans, numbers, URLs, cron, timezone and log
   }
 });
 
+test('maintenance and the private operator port opt in without changing existing env files', () => {
+  const {loadConfig} = require('../src/config');
+  const defaults = loadConfig(validEnv()).server;
+  assert.equal(defaults.maintenance, false);
+  assert.equal(defaults.operatorPort, null);
+  const configured = loadConfig({...validEnv(), FOLLOW_MAINTENANCE_MODE: 'true', FOLLOW_OPERATOR_PORT: '3211'}).server;
+  assert.equal(configured.maintenance, true);
+  assert.equal(configured.operatorPort, 3211);
+  assert.throws(() => loadConfig({...validEnv(), FOLLOW_OPERATOR_PORT: '3210'}), /FOLLOW_OPERATOR_PORT/);
+  assert.throws(() => loadConfig({...validEnv(), FOLLOW_MAINTENANCE_MODE: 'yes'}), /FOLLOW_MAINTENANCE_MODE/);
+});
+
 test('a configured default site wait can include a fraction of a day', () => {
   const {loadConfig} = require('../src/config');
   assert.equal(loadConfig({...validEnv(), FOLLOW_SITE_WAIT_DAYS: '6.5'}).scheduler.siteWaitDays, 6.5);

@@ -56,6 +56,50 @@ Per l’**import storico**, usare il [comando di cutover](cutover.md). `rows` co
 
 Una richiesta Basic senza credenziali valide dà `401` e richiede Basic Auth. Header di mutazione mancante dà `403 follow_request_forbidden`. Errori di body o valori danno `400`, con codici come `invalid_request`, `invalid_site_wait_days`, `invalid_expected_episodes` e `invalid_log_level`. `404 follow_not_found` indica una radice assente. Un ID del run non valido dà `404 follow_run_not_found`. Gli episodi attesi danno `409 follow_run_not_current` se l’ID non è quello dell’ultimo run della radice, oppure `409 follow_not_waiting_emby` se il Follow è disattivato o ha un altro stato.
 
+## Manutenzione e trasferimento nativo
+
+`FOLLOW_MAINTENANCE_MODE=true` congela Follow dall’avvio del processo. Le API di lettura e la WebUI restano consultabili. Registrazione, import legacy e azioni operative rispondono `503 follow_maintenance`. Siti, calendario ed Emby restano sospesi finché la modalità è attiva. Per cambiare modalità, arrestare ordinatamente Follow e attendere che abbia completato i controlli, le richieste e le notifiche già avviati prima di riavviarlo con la nuova configurazione.
+
+`FOLLOW_OPERATOR_PORT=3211` abilita un listener separato, vincolato a `127.0.0.1` dell’host o del container. Le rotte di snapshot richiedono Basic Auth con le credenziali operatore. Il listener applicativo risponde `404` a entrambi i metodi, anche se la richiesta contiene credenziali valide. Usare il percorso privato via SSH o un comando all’interno del container Follow.
+
+| Metodo e percorso privato | Risposta |
+| --- | --- |
+| `GET /operator/api/follow/snapshot` | `200`. Snapshot nativo JSON con `schemaVersion`, `nextId` e tutte le righe di `follow_runs`. Disponibile anche fuori manutenzione per gli export periodici. |
+| `POST /operator/api/follow/snapshot` | `201`. Contatori `{rows,roots,children}`. Accetta il file JSON originale, con `X-Requested-With: XMLHttpRequest` e `Content-Type: application/json`. Richiede un DB vuoto con le migration correnti e Follow in manutenzione. |
+
+Il limite dello snapshot è 16 MiB. Il file contiene lo storico operativo e va tenuto in un percorso protetto. Inviare i byte originali dell’export per conservare i valori JSON numerici e i timestamp alla precisione del database. L’import conserva gli ID e il prossimo identificativo e conclude tutto in una transazione. Lo schema resta quello delle migration già esistenti.
+
+| Risposta import | Significato |
+| --- | --- |
+| `400 invalid_follow_snapshot` | JSON o formato non valido, oppure dati incompatibili con i vincoli del database. |
+| `401` | Basic Auth mancante o errata. |
+| `403 follow_request_forbidden` | Header di mutazione mancante. |
+| `409 follow_maintenance_required` | Il destinatario è operativo. |
+| `409 follow_snapshot_target_not_empty` | Nel database di destinazione sono già presenti record. |
+| `413 payload_too_large` | Snapshot oltre il limite. |
+| `415 unsupported_media_type` | Il body richiede `application/json` con codifica supportata. |
+
+### Copia dello storico
+
+Congelare la sorgente e la destinazione durante il trasferimento. Usare una directory protetta fuori dal repository e inserire la password Basic al prompt.
+
+```bash
+umask 077
+curl --fail --user operator \
+  --output follow.snapshot.json http://127.0.0.1:3211/operator/api/follow/snapshot
+```
+
+Per l’import, sul destinatario in manutenzione:
+
+```bash
+curl --fail-with-body --user operator \
+  --header 'Content-Type: application/json' \
+  --header 'X-Requested-With: XMLHttpRequest' \
+  --data-binary @follow.snapshot.json http://127.0.0.1:3211/operator/api/follow/snapshot
+```
+
+Confrontare l’export della destinazione con quello sorgente prima di riaprire le operazioni. Tenere privati file e percorso di trasferimento.
+
 ## Azioni comuni
 
 | Azione | Valori di `result` con HTTP 200 | Effetto |
