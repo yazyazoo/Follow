@@ -3,3 +3,5 @@ node_modules/
 *.log
 config/tcs-follow.env
 config/tcs-follow-sites.credentials.json
+config/follow-docker.env
+config/follow-postgres-admin.secret

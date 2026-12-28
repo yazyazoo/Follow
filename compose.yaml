@@ -1,0 +1,88 @@
+x-follow-image: &follow-image ${FOLLOW_IMAGE:-follow:local}
+
+x-follow-database-url: &follow-database-url
+  DATABASE_URL: postgres://follow_service:${FOLLOW_DB_PASSWORD:?Impostare FOLLOW_DB_PASSWORD}@postgres:5432/follow_service
+
+services:
+  postgres:
+    image: postgres:19.0-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: follow_service
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      FOLLOW_DB_PASSWORD: ${FOLLOW_DB_PASSWORD:?Impostare FOLLOW_DB_PASSWORD}
+    secrets:
+      - postgres_admin_password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/10-follow-role.sql:/docker-entrypoint-initdb.d/10-follow-role.sql:ro
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "follow_service", "-d", "follow_service"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: *follow-image
+    environment: *follow-database-url
+    command: ["node", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "up", "-m", "db/migrations", "-d", "DATABASE_URL"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+    restart: "no"
+
+  follow:
+    image: *follow-image
+    build:
+      context: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: 256mb
+    env_file: ${FOLLOW_ENV_FILE:-./config/follow-docker.env}
+    environment: *follow-database-url
+    volumes:
+      - brave-profile:/var/lib/follow/brave
+      - type: bind
+        source: ${FOLLOW_SITES_CREDENTIALS_HOST_FILE:-./config/tcs-follow-sites.credentials.example.json}
+        target: /run/follow/sites-credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      edge:
+        gw_priority: 1
+      database: {}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:' + process.env.FOLLOW_SERVER_PORT + '/')
+          .then(response => { if (response.status !== 401) process.exit(1); })
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+networks:
+  database:
+    internal: true
+  edge: {}
+
+volumes:
+  postgres-data:
+  brave-profile:
+
+secrets:
+  postgres_admin_password:
+    file: ${FOLLOW_POSTGRES_ADMIN_SECRET_FILE:-./config/follow-postgres-admin.secret}

@@ -31,6 +31,8 @@ npm run smoke:real -- --workflow ID --tmdb ID --season N --title "Titolo"
 Vedere il [riferimento API](docs/api.md), il [contratto del primo run](docs/follow-registration.md),
 il [deploy](docs/deploy.md) e il [cutover](docs/cutover.md).
 
+Per il container Follow con Brave, PostgreSQL e prova locale vedere [Docker](docs/docker.md).
+
 ## Produzione
 
 Sulla seedbox l'applicazione si chiama `follow-service` e resta distinta da `traktcs`. La WebUI e
