@@ -7,7 +7,10 @@ const feedback = document.querySelector('#feedback');
 const template = document.querySelector('#follow-template');
 const states = {
   active: ['Attivo', 'available'],
+  site_timeout: ['In timeout', 'scheduled'],
+  scanning_sites: ['Scansione siti', 'scheduled'],
   waiting_emby: ['Attesa Emby', 'scheduled'],
+  checking_emby: ['Controllo Emby', 'scheduled'],
   completed: ['Completato', 'available'],
   error: ['In errore', 'error'],
   disabled: ['Disattivato', 'unknown']
@@ -228,24 +231,47 @@ function renderSiteWait(card, days) {
   showCustomWait(form);
 }
 
+function renderStatus(card, root) {
+  const phase = root.displayStatus ?? (root.followEnabled ? root.status : 'disabled');
+  const [label, tone] = states[phase] || [root.status, 'unknown'];
+  const state = card.querySelector('.state');
+  state.textContent = label;
+  state.className = 'state tv-badge ' + tone;
+  state.title = phase === 'site_timeout' ? 'Attesa dopo l’ultimo run' : '';
+
+  const inEmby = root.status === 'waiting_emby';
+  const due = inEmby ? root.nextEmbyCheckAt : root.status === 'active' ? root.nextSiteCheckAt : null;
+  const next = card.querySelector('.next-check');
+  next.hidden = !root.followEnabled || !due;
+  if (!next.hidden) next.replaceChildren(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
+}
+
+const coverageRequests = new Map();
+
+async function loadCoverage(card, root, runs, submitted) {
+  const key = JSON.stringify([root.rootWorkflowId, runs.at(-1)?.workflowId]);
+  let request = coverageRequests.get(key);
+  if (!request) {
+    request = apiRequest('/follows/' + encodeURIComponent(root.rootWorkflowId) + '/emby-coverage');
+    coverageRequests.set(key, request);
+  }
+  try {
+    const embyCoverage = await request;
+    if (card.isConnected) renderEpisodes(card, {...root, embyCoverage}, runs, submitted);
+  } catch {
+    if (coverageRequests.get(key) === request) coverageRequests.delete(key);
+    showFeedback(card.querySelector('.emby-coverage-feedback'), 'Impossibile verificare la copertura Emby.', true);
+  }
+}
+
 function render(root, open) {
   const card = template.content.firstElementChild.cloneNode(true);
   card.id = `follow-${root.rootWorkflowId}`;
   card.dataset.rootWorkflowId = root.rootWorkflowId;
   card.open = open ?? Boolean(root.lastError);
   card.querySelector('h2').textContent = `${root.title || 'Serie'} — Stagione ${root.seasonNumber}`;
-  const [label, tone] = states[root.followEnabled ? root.status : 'disabled'] || [root.status, 'unknown'];
-  const state = card.querySelector('.state');
-  state.textContent = label;
-  state.classList.add(tone);
+  renderStatus(card, root);
   if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
-  const inEmby = root.status === 'waiting_emby';
-  const due = inEmby ? root.nextEmbyCheckAt : root.status === 'active' ? root.nextSiteCheckAt : null;
-  if (root.followEnabled && due) {
-    const next = card.querySelector('.next-check');
-    next.hidden = false;
-    next.append(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
-  }
   const runs = [...(root.runs || [])].sort((a, b) => a.runNumber - b.runNumber);
   const submitted = [...new Set(runs.flatMap(run => run.episodes || []))].sort((a, b) => a - b);
   card.querySelector('.submitted-episodes dd').textContent = submitted
@@ -253,21 +279,7 @@ function render(root, open) {
   const sources = (root.sources || []).map(sourceRow);
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
   renderEpisodes(card, root, runs, submitted);
-  if (!Array.isArray(root.embyCoverage?.episodes)) {
-    const loadCoverage = async () => {
-      if (!card.open) return;
-      card.removeEventListener('toggle', loadCoverage);
-      const note = card.querySelector('.emby-coverage-feedback');
-      try {
-        const embyCoverage = await apiRequest('/follows/' + encodeURIComponent(root.rootWorkflowId) + '/emby-coverage');
-        renderEpisodes(card, {...root, embyCoverage}, runs, submitted);
-      } catch {
-        showFeedback(note, 'Impossibile verificare la copertura Emby.', true);
-      }
-    };
-    card.addEventListener('toggle', loadCoverage);
-    if (card.open) void loadCoverage();
-  }
+  if (runs.length && !Array.isArray(root.embyCoverage?.episodes)) void loadCoverage(card, root, runs, submitted);
   renderActions(card, root);
   renderSiteWait(card, root.siteWaitDays);
   return card;
@@ -289,6 +301,21 @@ async function load() {
   list.replaceChildren(...roots.map(root => render(root, open.get(root.rootWorkflowId))));
   feedback.hidden = roots.length !== 0;
   feedback.textContent = 'Nessun Follow registrato.';
+}
+
+async function refreshStatuses() {
+  try {
+    if (document.hidden) return;
+    const roots = await apiRequest('/follows/statuses', {signal: AbortSignal.timeout(4500)});
+    for (const root of roots) {
+      const card = document.getElementById('follow-' + root.rootWorkflowId);
+      if (card) renderStatus(card, root);
+    }
+  } catch {
+    // Keep the last known state until the next refresh.
+  } finally {
+    setTimeout(refreshStatuses, 5000);
+  }
 }
 
 function showFeedback(target, message, error = false) {
@@ -440,4 +467,5 @@ logLevel.addEventListener('change', async () => {
 
 apiRequest('/log-level').then(({level}) => setDisplayedLevel(level)).catch(() =>
   showFeedback(logFeedback, 'Impossibile leggere il livello log.', true));
-load().catch(() => showFeedback(feedback, 'Impossibile caricare i Follow.', true));
+load().then(() => setTimeout(refreshStatuses, 5000))
+  .catch(() => showFeedback(feedback, 'Impossibile caricare i Follow.', true));

@@ -164,3 +164,42 @@ test('reads Emby coverage for an active historical run through the authenticated
   assert.deepEqual(calls, [root]);
   assert.equal(root.status, 'active');
 });
+
+test('reports wait, scans and Emby checks through the authenticated status route', async t => {
+  const waitUntil = new Date(Date.now() + 60_000);
+  const root = {rootWorkflowId: 'root-status', followEnabled: true, status: 'active',
+    siteWaitUntil: waitUntil, nextSiteCheckAt: waitUntil};
+  let activity = null;
+  const app = createApp({
+    config: {server: {apiToken: 'api', webUsername: 'operator', webPassword: 'local-token'}},
+    repository: {async listRoots() { return [root]; }},
+    orchestrator: {activity() { return activity; }},
+    logger: {error() {}}
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/webui/api/follows/statuses';
+  const headers = {authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  const get = async () => (await (await fetch(url, {headers})).json())[0];
+  assert.equal((await fetch(url)).status, 401);
+  assert.deepEqual(await get(), {
+    rootWorkflowId: root.rootWorkflowId, followEnabled: true, status: 'active', displayStatus: 'site_timeout',
+    siteWaitUntil: waitUntil.toISOString(), nextSiteCheckAt: waitUntil.toISOString(), nextEmbyCheckAt: null
+  });
+  activity = 'sites';
+  assert.equal((await get()).displayStatus, 'scanning_sites');
+  activity = null;
+  root.siteWaitUntil = new Date(0);
+  assert.equal((await get()).displayStatus, 'active');
+  root.status = 'waiting_emby';
+  assert.equal((await get()).displayStatus, 'waiting_emby');
+  activity = 'emby';
+  assert.equal((await get()).displayStatus, 'checking_emby');
+  root.status = 'completed';
+  assert.equal((await get()).displayStatus, 'completed');
+  root.status = 'error';
+  assert.equal((await get()).displayStatus, 'error');
+  root.followEnabled = false;
+  assert.equal((await get()).displayStatus, 'disabled');
+});

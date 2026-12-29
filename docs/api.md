@@ -35,6 +35,7 @@ Il prefisso è `/webui/api`.
 | Metodo e percorso | Body | Risposta |
 | --- | --- | --- |
 | `GET /follows` | — | `200`. Dati di tutte le schede Follow. |
+| `GET /follows/statuses` | — | `200`. Stati e scadenze delle schede, per aggiornare i badge senza interrogare Emby. |
 | `GET /follows/{root}/emby-coverage` | — | `200`. `{episodes}` nelle qualità selezionate. Lettura Emby senza modifiche al run. `502` se Emby non risponde correttamente. |
 | `PATCH /follows/{root}` | `{"follow_enabled":false}` | `200`. `{rootWorkflowId,followEnabled}`. |
 | `PATCH /follows/{root}/site-wait` | `{"days":7}` | `200`. `{siteWaitDays}`. Accetta un numero positivo anche frazionario. |

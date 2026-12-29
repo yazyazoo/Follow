@@ -8,9 +8,9 @@ const LATEST_RUN = `
     ORDER BY run_number DESC LIMIT 1
   ) AS latest ON TRUE
 `;
-const SITE_CHECK_AT = `GREATEST(root.next_site_check_at, latest.started_at +
-  ${SITE_WAIT_DAYS} * INTERVAL '24 hours')`;
-const ROOT_TIMING = `${SITE_WAIT_DAYS} AS effective_site_wait_days,
+const SITE_WAIT_UNTIL = `latest.started_at + ${SITE_WAIT_DAYS} * INTERVAL '24 hours'`;
+const SITE_CHECK_AT = `GREATEST(root.next_site_check_at, ${SITE_WAIT_UNTIL})`;
+const ROOT_TIMING = `${SITE_WAIT_DAYS} AS effective_site_wait_days, ${SITE_WAIT_UNTIL} AS site_wait_until,
   CASE WHEN root.next_site_check_at IS NOT NULL THEN ${SITE_CHECK_AT} END AS effective_site_check_at`;
 
 class FollowRepositoryError extends Error {
@@ -92,6 +92,7 @@ function mapRow(row) {
     followEnabled: row.follow_enabled,
     status: row.status,
     nextSiteCheckAt: row.effective_site_check_at ?? row.next_site_check_at,
+    siteWaitUntil: row.site_wait_until ?? null,
     siteWaitDays: row.effective_site_wait_days ?? row.site_wait_days ?? null,
     lastSiteCheckAt: row.last_site_check_at,
     nextEmbyCheckAt: row.next_emby_check_at,

@@ -51,13 +51,25 @@ function episodesFromLinks(links, seasonNumber, titanPack) {
   return episodes;
 }
 
-function dto(root, runs) {
+function statusDto(root, activity = null) {
+  let displayStatus = root.status;
+  if (!root.followEnabled) displayStatus = 'disabled';
+  else if (root.status === 'active' && activity === 'sites') displayStatus = 'scanning_sites';
+  else if (root.status === 'waiting_emby' && activity === 'emby') displayStatus = 'checking_emby';
+  else if (root.status === 'active' && root.nextSiteCheckAt && new Date(root.siteWaitUntil) > new Date()) {
+    displayStatus = 'site_timeout';
+  }
+  return {rootWorkflowId: root.rootWorkflowId, followEnabled: root.followEnabled, status: root.status,
+    displayStatus, siteWaitUntil: iso(root.siteWaitUntil), nextSiteCheckAt: iso(root.nextSiteCheckAt),
+    nextEmbyCheckAt: iso(root.nextEmbyCheckAt)};
+}
+
+function dto(root, runs, activity) {
   const registration = root.registration || {};
   const versions = registration.versions || [];
   const titanPack = versions.length > 0 && versions.every(version => version.siteId === 'titanhd');
-  return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
-    seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
-    nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
+  return {...statusDto(root, activity), title: registration.title || '', tmdbId: root.tmdbId,
+    seasonNumber: root.seasonNumber,
     expectedRunEpisodes: root.expectedRunEpisodes ?? null,
     siteWaitDays: root.siteWaitDays ?? DEFAULT_SITE_WAIT_DAYS,
     embyCoverage: root.embyCoverage || {}, lastError: root.lastError || null,
@@ -106,8 +118,15 @@ function createWebuiRouter({repository, orchestrator, checker, logger, importLeg
   });
   router.get('/follows', async (req, res, next) => {
     try { const roots = await repository.listRoots();
-      res.json(await Promise.all(roots.map(async root => dto(root, await repository.listRuns(root.rootWorkflowId))))); }
+      res.json(await Promise.all(roots.map(async root => dto(root, await repository.listRuns(root.rootWorkflowId),
+        orchestrator.activity?.(root.rootWorkflowId))))); }
     catch (error) { next(error); }
+  });
+  router.get('/follows/statuses', async (req, res, next) => {
+    try {
+      const roots = await repository.listRoots();
+      return res.json(roots.map(root => statusDto(root, orchestrator.activity?.(root.rootWorkflowId))));
+    } catch (error) { return next(error); }
   });
   router.get('/follows/:rootWorkflowId/emby-coverage', async (req, res, next) => {
     const {rootWorkflowId} = req.params;

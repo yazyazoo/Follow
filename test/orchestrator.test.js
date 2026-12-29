@@ -87,10 +87,12 @@ test('a concurrent operation on the same root returns busy', async () => {
   const first = f.orchestrator.checkSites('root-1');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.orchestrator.isBusy('root-1'), true);
+  assert.equal(f.orchestrator.activity('root-1'), 'sites');
   assert.equal(await f.orchestrator.checkSites('root-1'), 'busy');
   release();
   await first;
   assert.equal(f.orchestrator.isBusy('root-1'), false);
+  assert.equal(f.orchestrator.activity('root-1'), null);
 });
 
 test('calendar errors preserve state and schedule the next informational refresh', async () => {

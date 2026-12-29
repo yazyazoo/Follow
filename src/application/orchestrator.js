@@ -9,21 +9,22 @@ function detail(error) {
 
 function createOrchestrator({repository, scanner, runner, checker, justwatch, notify, logger,
   now = () => new Date(), siteScanIntervalHours, embyCheckIntervalMinutes, justWatchIntervalHours}) {
-  const busyRoots = new Set();
+  const busyRoots = new Map();
 
   async function lockRoot(rootWorkflowId, operation) {
     if (busyRoots.has(rootWorkflowId)) return 'busy';
-    busyRoots.add(rootWorkflowId);
+    busyRoots.set(rootWorkflowId, null);
     try { return await operation(); }
     finally { busyRoots.delete(rootWorkflowId); }
   }
 
-  async function exclusive(rootWorkflowId, allowedStates, operation) {
+  async function exclusive(rootWorkflowId, allowedStates, activity, operation) {
     return lockRoot(rootWorkflowId, async () => {
       let root;
       try {
         root = await repository.getRoot(rootWorkflowId);
         if (!root || !root.followEnabled || !allowedStates.includes(root.status)) return 'skipped';
+        busyRoots.set(rootWorkflowId, activity);
         return await operation(root);
       } catch (error) {
         const phase = error.phase || 'unexpected';
@@ -46,11 +47,13 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
 
   return {
     isBusy(rootWorkflowId) { return busyRoots.has(rootWorkflowId); },
+    activity(rootWorkflowId) { return busyRoots.get(rootWorkflowId) || null; },
     async checkSites(rootWorkflowId, {dueAt} = {}) {
-      return exclusive(rootWorkflowId, ['active'], async root => {
+      return exclusive(rootWorkflowId, ['active'], 'sites', async root => {
         if (dueAt && (!root.nextSiteCheckAt || root.nextSiteCheckAt > dueAt)) return 'skipped';
         const checkedAt = now();
         const groups = await scanner.scanSources(root);
+        busyRoots.set(rootWorkflowId, null);
         if (!groups) {
           await repository.scheduleNextSiteCheck(rootWorkflowId, {checkedAt,
             nextCheckAt: new Date(checkedAt.getTime() + siteScanIntervalHours * HOUR)});
@@ -69,7 +72,7 @@ function createOrchestrator({repository, scanner, runner, checker, justwatch, no
     },
 
     async checkEmby(rootWorkflowId) {
-      return exclusive(rootWorkflowId, ['waiting_emby'], async root => {
+      return exclusive(rootWorkflowId, ['waiting_emby'], 'emby', async root => {
         const checkedAt = now();
         let result;
         try { result = await checker.checkEmby(root); }
