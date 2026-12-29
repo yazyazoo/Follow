@@ -8,7 +8,7 @@ const root = {tmdbId: 42, seasonNumber: 1, registration: {selectedQualities: ['1
 function items(numbers) { return [{Id: 'series', Type: 'Series', ProviderIds: {Tmdb: '42'}},
   ...numbers.map(number => ({Id: `e${number}`, Type: 'Episode', SeriesId: 'series', ParentIndexNumber: 1,
     IndexNumber: number, MediaSources: [{Protocol: 'File', Path: `C:\\media\\e${number}.mkv`,
-      MediaStreams: [{Type: 'Video', Height: 1080}]}]}))]; }
+      MediaStreams: [{Type: 'Video', Width: 1920, Height: 1080}]}]}))]; }
 
 test('waits while common Emby coverage has not grown from the saved baseline', async () => {
   const checker = createEmbyChecker({emby: {async getSeasonItems() { return items([1]); }},

@@ -1,5 +1,18 @@
 const path = require('node:path');
 
+// Stesso ordine dei profili TaskFlow: vince il primo che contiene entrambe le dimensioni.
+const RESOLUTION_PROFILES = [
+  {maxWidth: 640, maxHeight: 360, label: '360'},
+  {maxWidth: 864, maxHeight: 480, label: '480'},
+  {maxWidth: 776, maxHeight: 592, label: '576'},
+  {maxWidth: 960, maxHeight: 544, label: '540'},
+  {maxWidth: 1024, maxHeight: 576, label: '576'},
+  {maxWidth: 1332, maxHeight: 720, label: '720'},
+  {maxWidth: 1998, maxHeight: 1080, label: '1080'},
+  {maxWidth: 2664, maxHeight: 1440, label: '1440'},
+  {maxWidth: 4096, maxHeight: 2160, label: '2160'}
+];
+
 function validQualities(qualities) {
   return Array.isArray(qualities) && qualities.includes('1080p') &&
     (qualities.length === 1 || (qualities.length === 2 && qualities.includes('2160p')));
@@ -34,8 +47,10 @@ function sourceQuality(source, item) {
     (source.Type != null && source.Type !== 'Default' && source.Type !== 'Grouping') ||
     !Array.isArray(source.MediaStreams)) return null;
   const video = source.MediaStreams.find(stream => stream?.Type === 'Video' && !stream.IsExternal);
-  if (!Number.isSafeInteger(video?.Height) || video.Height < 1000) return null;
-  return video.Height >= 2000 ? '2160p' : '1080p';
+  const {Width: width, Height: height} = video || {};
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) return null;
+  const profile = RESOLUTION_PROFILES.find(({maxWidth, maxHeight}) => width <= maxWidth && height <= maxHeight);
+  return profile ? `${profile.label}p` : null;
 }
 
 function coversSeason(ranges, expectedEpisodes) {

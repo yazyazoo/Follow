@@ -126,14 +126,36 @@ function episodeRow(root, episode) {
   return row;
 }
 
-function renderCalendar(card, root, runs) {
+function renderProgress(card, root, submitted, present) {
+  const total = root.expectedEpisodeCount || 0;
+  const badge = card.querySelector('.episode-progress');
+  badge.textContent = submitted.length + ' / ' + (total || '—') + ' episodi';
+  badge.title = 'Episodi nei run / episodi totali';
+
+  const bar = card.querySelector('.episode-bar');
+  bar.hidden = !total;
+  card.querySelector('.episode-legend').hidden = !total;
+  if (!total) return;
+  const confirmed = submitted.filter(number => present.has(number)).length;
+  const parts = [
+    ['confirmed', 'Confermati in Emby', confirmed],
+    ['pending', 'Inviati, da confermare', submitted.length - confirmed],
+    ['unsent', 'Da inviare', Math.max(0, total - submitted.length)]
+  ];
+  bar.replaceChildren(...parts.filter(([, , count]) => count > 0).map(([kind, , count]) => {
+    const segment = element('span', null, 'segment-' + kind);
+    segment.style.flexGrow = String(count);
+    return segment;
+  }));
+  const description = parts.map(([, label, count]) => label + ': ' + count).join(' · ');
+  bar.title = description;
+  bar.setAttribute('aria-label', description);
+}
+
+function renderEpisodes(card, root, runs, submitted) {
   const present = new Set(root.embyCoverage?.episodes || []);
+  renderProgress(card, root, submitted, present);
   const rows = calendarEpisodes(root, runs, present, italyDay.format(new Date()));
-  const runEpisodes = rows.filter(row => row.run).length;
-  const total = root.expectedEpisodeCount || rows.length || '—';
-  const progress = card.querySelector('.episode-progress');
-  progress.textContent = runEpisodes + ' / ' + total + ' episodi';
-  progress.title = 'Episodi nei run / episodi totali';
   const table = card.querySelector('.tv-table');
   table.hidden = rows.length === 0;
   card.querySelector('.calendar-empty').hidden = rows.length !== 0;
@@ -144,35 +166,6 @@ function renderCalendar(card, root, runs) {
     checked.hidden = false;
     checked.replaceChildren('Ultima verifica · ', time(root.lastCalendarCheckAt));
   }
-
-  if (!rows.length) return;
-  const available = rows.filter(row => row.state[1] === 'available');
-  const scheduled = rows.filter(row => row.state[1] === 'scheduled');
-  const availableOutsideRuns = available.filter(row => !row.run).length;
-  const scheduledOutsideRuns = scheduled.filter(row => !row.run).length;
-  const waiting = rows.length - runEpisodes - availableOutsideRuns - scheduledOutsideRuns;
-  const unreleased = rows.length - available.length;
-  card.querySelector('.season-progress').hidden = false;
-  card.querySelector('.season-count').textContent = rows.length;
-  card.querySelector('.available-count').textContent = available.length;
-  card.querySelector('.scheduled-count').textContent = unreleased ? scheduled.length + ' / ' + unreleased : '0';
-  card.querySelector('.run-count').textContent = runEpisodes;
-  const bar = card.querySelector('.episode-bar');
-  bar.replaceChildren();
-  const parts = [
-    ['run', 'Nei run', runEpisodes],
-    ['available', 'Usciti su JW, fuori dai run', availableOutsideRuns],
-    ['scheduled', 'Programmati su JW, fuori dai run', scheduledOutsideRuns],
-    ['unknown', 'In attesa', waiting]
-  ];
-  for (const [kind, label, count] of parts) {
-    if (!count) continue;
-    const segment = element('span', null, 'segment-' + kind);
-    segment.style.flexGrow = String(count);
-    segment.title = label + ' ' + count;
-    bar.append(segment);
-  }
-  bar.setAttribute('aria-label', parts.map(([, label, count]) => label + ' ' + count).join(', '));
 }
 
 function renderActions(card, root) {
@@ -259,7 +252,7 @@ function render(root, open) {
     .map(number => episodeCode(root.seasonNumber, number)).join(', ') || '—';
   const sources = (root.sources || []).map(sourceRow);
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
-  renderCalendar(card, root, runs);
+  renderEpisodes(card, root, runs, submitted);
   if (!Array.isArray(root.embyCoverage?.episodes)) {
     const loadCoverage = async () => {
       if (!card.open) return;
@@ -267,7 +260,7 @@ function render(root, open) {
       const note = card.querySelector('.emby-coverage-feedback');
       try {
         const embyCoverage = await apiRequest('/follows/' + encodeURIComponent(root.rootWorkflowId) + '/emby-coverage');
-        renderCalendar(card, {...root, embyCoverage}, runs);
+        renderEpisodes(card, {...root, embyCoverage}, runs, submitted);
       } catch {
         showFeedback(note, 'Impossibile verificare la copertura Emby.', true);
       }
