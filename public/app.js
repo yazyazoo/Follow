@@ -299,9 +299,14 @@ function render(root, open) {
   card.open = open ?? Boolean(root.lastError);
   card.querySelector('h2').textContent = `${root.title || 'Serie'} — Stagione ${root.seasonNumber}`;
   renderStatus(card, root);
-  window.flatpickr(card.querySelector('[name="day"]'), {
+  const siteCheckForm = card.querySelector('.site-check-from-form');
+  window.flatpickr(siteCheckForm.elements.day, {
     locale: 'it', disableMobile: true, altInput: true, altFormat: 'd/m/Y', ariaDateFormat: 'j F Y',
-    onReady: (_days, _value, picker) => picker.calendarContainer.classList.add('follow-date-calendar')
+    onReady: (_days, _value, picker) => picker.calendarContainer.classList.add('follow-date-calendar'),
+    onChange: days => {
+      const clock = siteCheckForm.elements.clock;
+      if (days.length && !clock.value) clock.value = '00:00';
+    }
   });
   if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
   const runs = [...(root.runs || [])].sort((a, b) => a.runNumber - b.runNumber);
