@@ -300,7 +300,8 @@ function render(root, open) {
   card.querySelector('h2').textContent = `${root.title || 'Serie'} — Stagione ${root.seasonNumber}`;
   renderStatus(card, root);
   window.flatpickr(card.querySelector('[name="day"]'), {
-    locale: 'it', disableMobile: true, altInput: true, altFormat: 'd/m/Y', ariaDateFormat: 'j F Y'
+    locale: 'it', disableMobile: true, altInput: true, altFormat: 'd/m/Y', ariaDateFormat: 'j F Y',
+    onReady: (_days, _value, picker) => picker.calendarContainer.classList.add('follow-date-calendar')
   });
   if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
   const runs = [...(root.runs || [])].sort((a, b) => a.runNumber - b.runNumber);
