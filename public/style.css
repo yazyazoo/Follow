@@ -216,8 +216,9 @@ button:disabled { opacity: .6; cursor: wait; }
   .tv-table .download-empty { display: none; }
 }
 .follow-summary { grid-template-columns: .6rem minmax(0, 1fr); }
-.summary-content, .summary-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem; min-width: 0; }
+.summary-content, .summary-badges, .summary-status { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem; min-width: 0; }
 .summary-badges .tv-badge { border-radius: .45rem; }
+.site-timeout-next { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
 .episode-progress { background: #454f59; color: #fff; font-variant-numeric: tabular-nums; }
 .summary-badges .state.error { background: #c52e47; color: #fff; }
 .actions button, .resume-options button { border-color: #4ea895; color: #86decb; background: transparent; }

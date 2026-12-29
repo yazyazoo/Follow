@@ -238,11 +238,14 @@ function renderStatus(card, root) {
   state.textContent = label;
   state.className = 'state tv-badge ' + tone;
   state.title = phase === 'site_timeout' ? 'Attesa dopo l’ultimo run' : '';
+  const headerDue = card.querySelector('.site-timeout-next');
+  headerDue.hidden = phase !== 'site_timeout' || !root.nextSiteCheckAt;
+  if (!headerDue.hidden) headerDue.replaceChildren('Siti · ', time(root.nextSiteCheckAt));
 
   const inEmby = root.status === 'waiting_emby';
   const due = inEmby ? root.nextEmbyCheckAt : root.status === 'active' ? root.nextSiteCheckAt : null;
   const next = card.querySelector('.next-check');
-  next.hidden = !root.followEnabled || !due;
+  next.hidden = !root.followEnabled || !due || !headerDue.hidden;
   if (!next.hidden) next.replaceChildren(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
 }
 
