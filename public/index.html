@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Follow</title>
+  <link rel="stylesheet" href="/webui/api/calendar/themes/dark.css">
   <link rel="stylesheet" href="/style.css">
+  <script src="/webui/api/calendar/flatpickr.min.js" defer></script>
+  <script src="/webui/api/calendar/l10n/it.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -68,6 +71,13 @@
           <label class="custom-wait" hidden>Giorni <input name="customDays" type="number" step="any" inputmode="decimal" disabled></label>
           <button type="submit">Salva attesa</button>
           <span class="wait-feedback" role="status" hidden></span>
+        </form>
+        <form class="site-check-from-form" aria-label="Controlla i siti dal">
+          <label>Controlla i siti dal <input type="text" name="day" placeholder="Scegli giorno" required></label>
+          <label>Ora italiana <input type="time" name="clock" required></label>
+          <button type="submit">Salva data</button>
+          <button type="submit" value="clear" formnovalidate hidden>Annulla data</button>
+          <span class="site-check-from-feedback" role="status" hidden></span>
         </form>
         <p class="next-check" hidden></p>
         <section class="run-overview" aria-label="Episodi inviati">

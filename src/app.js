@@ -12,6 +12,7 @@ function createApp({config, repository, orchestrator, checker, notify, logger, i
   app.use('/api/follow', createFollowsRouter({apiToken: config.server.apiToken,
     maintenance: config.server.maintenance, repository, orchestrator, notify}));
   app.use(basicAuth(config.server));
+  app.use('/webui/api/calendar', express.static(path.join(path.dirname(require.resolve('flatpickr/package.json')), 'dist')));
   app.use('/webui/api', operationalAccess(config.server.maintenance),
     createWebuiRouter({repository, orchestrator, checker, logger, importLegacy}));
   app.use(express.static(path.join(__dirname, '..', 'public')));

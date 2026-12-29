@@ -1,6 +1,8 @@
 const dateOnly = new Intl.DateTimeFormat('it-IT', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'});
 const runDate = new Intl.DateTimeFormat('it-IT', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Rome'});
 const dateTime = new Intl.DateTimeFormat('it-IT', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome'});
+const italyLocalTime = new Intl.DateTimeFormat('sv-SE', {year: 'numeric', month: '2-digit',
+  day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Rome'});
 const italyDay = new Intl.DateTimeFormat('en-CA', {year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Rome'});
 const list = document.querySelector('#follows');
 const feedback = document.querySelector('#feedback');
@@ -231,6 +233,28 @@ function renderSiteWait(card, days) {
   showCustomWait(form);
 }
 
+function siteCheckFromUtc(day, clock) {
+  const local = day + ' ' + clock;
+  const guess = Date.parse(day + 'T' + clock + 'Z');
+  if (!Number.isFinite(guess)) return null;
+  const shift = Date.parse(italyLocalTime.format(guess).replace(' ', 'T') + 'Z') - guess;
+  const instant = new Date(guess - shift);
+  return italyLocalTime.format(instant) === local ? instant.toISOString() : null;
+}
+
+function renderSiteCheckFrom(card, at) {
+  const form = card.querySelector('.site-check-from-form');
+  const saved = at || '';
+  if (form.dataset.savedAt === saved || form.matches(':focus-within')) return;
+  form.dataset.savedAt = saved;
+  const [day, clock] = saved ? italyLocalTime.format(new Date(saved)).split(' ') : ['', ''];
+  const input = form.elements.day;
+  if (input._flatpickr) input._flatpickr.setDate(day, false);
+  else input.value = day;
+  form.elements.clock.value = clock;
+  form.querySelector('button[value="clear"]').hidden = !saved;
+}
+
 function renderStatus(card, root) {
   const phase = root.displayStatus ?? (root.followEnabled ? root.status : 'disabled');
   const [label, tone] = states[phase] || [root.status, 'unknown'];
@@ -247,6 +271,7 @@ function renderStatus(card, root) {
   const next = card.querySelector('.next-check');
   next.hidden = !root.followEnabled || !due || !headerDue.hidden;
   if (!next.hidden) next.replaceChildren(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
+  renderSiteCheckFrom(card, root.siteCheckFromAt);
 }
 
 const coverageRequests = new Map();
@@ -274,6 +299,9 @@ function render(root, open) {
   card.open = open ?? Boolean(root.lastError);
   card.querySelector('h2').textContent = `${root.title || 'Serie'} — Stagione ${root.seasonNumber}`;
   renderStatus(card, root);
+  window.flatpickr(card.querySelector('[name="day"]'), {
+    locale: 'it', disableMobile: true, altInput: true, altFormat: 'd/m/Y', ariaDateFormat: 'j F Y'
+  });
   if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
   const runs = [...(root.runs || [])].sort((a, b) => a.runNumber - b.runNumber);
   const submitted = [...new Set(runs.flatMap(run => run.episodes || []))].sort((a, b) => a - b);
@@ -301,6 +329,7 @@ async function apiRequest(path, options) {
 async function load() {
   const roots = await apiRequest('/follows');
   const open = new Map([...list.children].map(card => [card.dataset.rootWorkflowId, card.open]));
+  for (const input of list.querySelectorAll('.site-check-from-form [name="day"]')) input._flatpickr?.destroy();
   list.replaceChildren(...roots.map(root => render(root, open.get(root.rootWorkflowId))));
   feedback.hidden = roots.length !== 0;
   feedback.textContent = 'Nessun Follow registrato.';
@@ -357,6 +386,32 @@ list.addEventListener('submit', async event => {
   } finally {
     save.disabled = false;
   }
+});
+
+list.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('.site-check-from-form')) return;
+  event.preventDefault();
+  const clearing = event.submitter?.value === 'clear';
+  const at = clearing ? null : siteCheckFromUtc(form.elements.day.value, form.elements.clock.value);
+  const feedback = form.querySelector('.site-check-from-feedback');
+  if (!clearing && !at) {
+    showFeedback(feedback, 'Scegli una data e un orario validi in Italia.', true);
+    return;
+  }
+  const card = form.closest('.follow-card');
+  const buttons = [...form.querySelectorAll('button')];
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const id = encodeURIComponent(card.dataset.rootWorkflowId);
+    await apiRequest('/follows/' + id + '/site-check-from', {method: 'PATCH', headers: mutationHeaders,
+      body: JSON.stringify({at})});
+    await load();
+    const updated = document.getElementById(card.id)?.querySelector('.site-check-from-feedback');
+    if (updated) showFeedback(updated, clearing ? 'Data annullata.' : 'Data salvata.');
+  } catch (error) {
+    showFeedback(feedback, error.message, true);
+  } finally { buttons.forEach(button => { button.disabled = false; }); }
 });
 
 list.addEventListener('click', async event => {

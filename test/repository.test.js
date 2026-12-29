@@ -252,3 +252,60 @@ test('only the operator API can set expected episodes on the latest waiting run'
   assert.deepEqual(await repository.listRuns(rootId), []);
   assert.ok(await repository.getRoot('root-initial'));
 });
+
+test('starts site checks from the date set by the operator until the next run', async t => {
+  const id = 'root-site-check-from';
+  const firstScan = new Date('2026-12-22T11:00:00.000Z');
+  await repository.register(registration(id));
+  const orchestrator = createOrchestrator({repository, now: () => firstScan, siteScanIntervalHours: 6,
+    scanner: {async scanSources() { return null; }}});
+  const app = createApp({config: {server: {apiToken: 'api', webUsername: 'operator', webPassword: 'local-token'}},
+    repository, orchestrator, logger: {error() {}}});
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/webui/api/follows';
+  const basic = {authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  const headers = {...basic, 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest'};
+  const patch = (at, auth = headers) => fetch(base + '/' + id + '/site-check-from', {
+    method: 'PATCH', headers: auth, body: JSON.stringify({at})
+  });
+  const due = async at => (await repository.listDueSites(new Date(at))).some(root => root.rootWorkflowId === id);
+  const initial = await repository.getRoot(id);
+  assert.equal(initial.nextSiteCheckAt.toISOString(), '2026-12-25T11:00:00.000Z');
+  assert.equal((await patch(firstScan.toISOString(), {})).status, 401);
+  assert.equal((await patch(firstScan.toISOString(), {...basic, 'content-type': 'application/json'})).status, 403);
+  assert.equal((await patch('2026-02-31T11:00:00.000Z')).status, 400);
+  const response = await patch(firstScan.toISOString());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {siteCheckFromAt: firstScan.toISOString()});
+  const [view] = (await (await fetch(base, {headers: basic})).json()).filter(row => row.rootWorkflowId === id);
+  assert.equal(view.siteCheckFromAt, firstScan.toISOString());
+  assert.equal(view.nextSiteCheckAt, firstScan.toISOString());
+  assert.equal(view.siteWaitDays, 7);
+  assert.deepEqual((await repository.getRoot(id)).nextJwCheckAt, initial.nextJwCheckAt);
+  assert.equal(await due('2026-12-22T10:59:59Z'), false);
+  assert.equal(await due(firstScan), true);
+
+  assert.equal(await orchestrator.checkSites(id, {dueAt: firstScan}), 'waiting');
+  const retry = await repository.getRoot(id);
+  assert.equal(retry.siteCheckFromAt.toISOString(), firstScan.toISOString());
+  assert.equal(retry.nextSiteCheckAt.toISOString(), '2026-12-22T17:00:00.000Z');
+  assert.equal(await due('2026-12-22T16:59:59Z'), false);
+  assert.equal(await due('2026-12-22T17:00:00Z'), true);
+
+  const startedAt = new Date('2026-12-22T17:00:00.000Z');
+  await repository.appendRun({rootWorkflowId: id, workflowId: 'site-check-from-run-2', startedAt,
+    rarLinks: ['https://files.example/site-check-from-run-2.rar']});
+  const after = await repository.getRoot(id);
+  assert.equal(after.siteCheckFromAt, null);
+  assert.equal(after.nextSiteCheckAt.toISOString(), '2026-12-29T17:00:00.000Z');
+  assert.equal(await due('2026-12-29T16:59:59Z'), false);
+  assert.equal(await due('2026-12-29T17:00:00Z'), true);
+
+  assert.equal((await patch('2026-12-28T09:00:00.000Z')).status, 200);
+  const cleared = await patch(null);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(await cleared.json(), {siteCheckFromAt: null});
+  assert.equal((await repository.getRoot(id)).nextSiteCheckAt.toISOString(), after.nextSiteCheckAt.toISOString());
+});

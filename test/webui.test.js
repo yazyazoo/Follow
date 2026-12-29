@@ -185,7 +185,8 @@ test('reports wait, scans and Emby checks through the authenticated status route
   assert.equal((await fetch(url)).status, 401);
   assert.deepEqual(await get(), {
     rootWorkflowId: root.rootWorkflowId, followEnabled: true, status: 'active', displayStatus: 'site_timeout',
-    siteWaitUntil: waitUntil.toISOString(), nextSiteCheckAt: waitUntil.toISOString(), nextEmbyCheckAt: null
+    siteWaitUntil: waitUntil.toISOString(), siteCheckFromAt: null,
+    nextSiteCheckAt: waitUntil.toISOString(), nextEmbyCheckAt: null
   });
   activity = 'sites';
   assert.equal((await get()).displayStatus, 'scanning_sites');

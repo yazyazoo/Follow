@@ -60,7 +60,8 @@ function statusDto(root, activity = null) {
     displayStatus = 'site_timeout';
   }
   return {rootWorkflowId: root.rootWorkflowId, followEnabled: root.followEnabled, status: root.status,
-    displayStatus, siteWaitUntil: iso(root.siteWaitUntil), nextSiteCheckAt: iso(root.nextSiteCheckAt),
+    displayStatus, siteWaitUntil: iso(root.siteWaitUntil), siteCheckFromAt: iso(root.siteCheckFromAt),
+    nextSiteCheckAt: iso(root.nextSiteCheckAt),
     nextEmbyCheckAt: iso(root.nextEmbyCheckAt)};
 }
 
@@ -173,6 +174,18 @@ function createWebuiRouter({repository, orchestrator, checker, logger, importLeg
       if (!root) return res.status(404).json({error: 'follow_not_found'});
       res.json({siteWaitDays: root.siteWaitDays});
     } catch (error) { next(error); }
+  });
+  router.patch('/follows/:rootWorkflowId/site-check-from', mutation, async (req, res, next) => {
+    const at = req.body?.at;
+    const validDate = typeof at === 'string' && Number.isFinite(Date.parse(at)) && new Date(at).toISOString() === at;
+    if (Object.keys(req.body || {}).length !== 1 || (at !== null && !validDate)) {
+      return res.status(400).json({error: 'invalid_site_check_from'});
+    }
+    try {
+      const root = await repository.setSiteCheckFrom(req.params.rootWorkflowId, at);
+      if (!root) return res.status(404).json({error: 'follow_not_found'});
+      return res.json({siteCheckFromAt: iso(root.siteCheckFromAt)});
+    } catch (error) { return next(error); }
   });
   router.patch('/follows/:rootWorkflowId/runs/:workflowId/expected-episodes', mutation, async (req, res, next) => {
     const {rootWorkflowId, workflowId} = req.params;

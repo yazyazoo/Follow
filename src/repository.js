@@ -8,10 +8,16 @@ const LATEST_RUN = `
     ORDER BY run_number DESC LIMIT 1
   ) AS latest ON TRUE
 `;
-const SITE_WAIT_UNTIL = `latest.started_at + ${SITE_WAIT_DAYS} * INTERVAL '24 hours'`;
-const SITE_CHECK_AT = `GREATEST(root.next_site_check_at, ${SITE_WAIT_UNTIL})`;
+const SITE_WAIT_UNTIL = `COALESCE(root.site_check_from_at,
+  latest.started_at + ${SITE_WAIT_DAYS} * INTERVAL '24 hours')`;
+const SITE_CHECK_AT = `CASE
+  WHEN root.site_check_from_at IS NOT NULL AND
+    (root.last_site_check_at IS NULL OR root.last_site_check_at < root.site_check_from_at)
+    THEN root.site_check_from_at
+  WHEN root.next_site_check_at IS NOT NULL THEN GREATEST(root.next_site_check_at, ${SITE_WAIT_UNTIL})
+  END`;
 const ROOT_TIMING = `${SITE_WAIT_DAYS} AS effective_site_wait_days, ${SITE_WAIT_UNTIL} AS site_wait_until,
-  CASE WHEN root.next_site_check_at IS NOT NULL THEN ${SITE_CHECK_AT} END AS effective_site_check_at`;
+  ${SITE_CHECK_AT} AS effective_site_check_at`;
 
 class FollowRepositoryError extends Error {
   constructor(code) {
@@ -93,6 +99,7 @@ function mapRow(row) {
     status: row.status,
     nextSiteCheckAt: row.effective_site_check_at ?? row.next_site_check_at,
     siteWaitUntil: row.site_wait_until ?? null,
+    siteCheckFromAt: row.site_check_from_at ?? null,
     siteWaitDays: row.effective_site_wait_days ?? row.site_wait_days ?? null,
     lastSiteCheckAt: row.last_site_check_at,
     nextEmbyCheckAt: row.next_emby_check_at,
@@ -240,7 +247,7 @@ class FollowRepository {
       SELECT root.*, ${SITE_CHECK_AT} AS effective_site_check_at
       FROM follow_runs AS root ${LATEST_RUN}
       WHERE root.run_number = 1 AND root.follow_enabled = TRUE AND root.status = 'active'
-        AND root.next_site_check_at <= $2 AND ${SITE_CHECK_AT} <= $2
+        AND (${SITE_CHECK_AT}) <= $2
       ORDER BY effective_site_check_at, root.id
     `, [this.siteWaitDays, date(at)]);
     return rows.map(mapRow);
@@ -284,6 +291,8 @@ class FollowRepository {
         VALUES ($1, $2, $3, $4::jsonb, $5) RETURNING *
       `, [child.rootWorkflowId, child.workflowId, Number(number.next_run),
         JSON.stringify(child.rarLinks), child.startedAt]);
+      await client.query(`UPDATE follow_runs SET site_check_from_at = NULL
+        WHERE id = $1 AND site_check_from_at IS NOT NULL`, [root.id]);
       return mapRow(row);
     });
   }
@@ -457,6 +466,14 @@ class FollowRepository {
       UPDATE follow_runs SET site_wait_days = $2
       WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
     `, [workflowId(rootWorkflowId), days]);
+    return mapRow(row);
+  }
+
+  async setSiteCheckFrom(rootWorkflowId, at) {
+    const {rows: [row]} = await this.db.query(`
+      UPDATE follow_runs SET site_check_from_at = $2
+      WHERE root_workflow_id = $1 AND run_number = 1 RETURNING *
+    `, [workflowId(rootWorkflowId), at === null ? null : date(at, 'invalid_site_check_from')]);
     return mapRow(row);
   }
 

@@ -8,7 +8,8 @@ const COLUMNS = [
   'next_jw_check_at', 'pending_episodes', 'expected_episode_count', 'episode_schedule',
   'calendar_error', 'last_error', 'started_at', 'created_at', 'site_wait_days'
 ];
-const COLUMN_LIST = COLUMNS.join(', ');
+const SITE_CHECK_FROM_COLUMN = 'site_check_from_at';
+const COLUMN_LIST = [...COLUMNS, SITE_CHECK_FROM_COLUMN].join(', ');
 
 class SnapshotError extends Error {
   constructor(code) {
@@ -33,7 +34,8 @@ function readSnapshot(body) {
     || !isId(snapshot.nextId) || !Array.isArray(snapshot.rows)) invalidSnapshot();
   const nextId = BigInt(snapshot.nextId);
   for (const row of snapshot.rows) {
-    if (!row || typeof row !== 'object' || Object.keys(row).length !== COLUMNS.length
+    if (!row || typeof row !== 'object'
+      || Object.keys(row).length !== COLUMNS.length + Number(Object.hasOwn(row, SITE_CHECK_FROM_COLUMN))
       || !COLUMNS.every(column => Object.hasOwn(row, column)) || !isId(row.id)
       || BigInt(row.id) >= nextId || !Number.isSafeInteger(row.run_number) || row.run_number < 1) {
       invalidSnapshot();

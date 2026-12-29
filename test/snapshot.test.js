@@ -29,12 +29,12 @@ test('exports and imports the exact Follow history through the operator listener
   await db.query(`
     INSERT INTO follow_runs (id,root_workflow_id,workflow_id,run_number,rar_links,registration,
       tmdb_id,season_number,follow_enabled,status,next_emby_check_at,emby_baseline,
-      emby_coverage,expected_run_episodes,episode_schedule,started_at,created_at,site_wait_days)
+      emby_coverage,expected_run_episodes,episode_schedule,started_at,created_at,site_wait_days,site_check_from_at)
     OVERRIDING SYSTEM VALUE VALUES (9007199254740993,'root-native','root-native',1,
       '["https://files.example/initial.rar"]','{"title":"Test","metadata":9007199254740999}',
       42,2,TRUE,'waiting_emby','2026-12-27T15:00:00.654321+01','{"episodes":[1]}',
       '{"episodes":[1,2]}','[2,3]','[{"episodeNumber":3,"date":"2026-12-28"}]',
-      '2026-12-27T14:00:00.123456+01','2026-12-27T13:02:00.234567Z',6.5)
+      '2026-12-27T14:00:00.123456+01','2026-12-27T13:02:00.234567Z',6.5,'2026-12-28T18:00:00.654321Z')
   `);
   await db.query(`
     INSERT INTO follow_runs (id,root_workflow_id,workflow_id,run_number,rar_links,started_at,created_at)
@@ -53,6 +53,7 @@ test('exports and imports the exact Follow history through the operator listener
   assert.deepEqual(exported.rows.map(row => row.id), ['9007199254740993', '9007199254740995']);
   assert.deepEqual(exported.rows[0].expected_run_episodes, [2, 3]);
   assert.equal(exported.rows[0].site_wait_days, 6.5);
+  assert.equal(exported.rows[0].site_check_from_at, '2026-12-28T18:00:00.654321+00:00');
   assert.match(body, /"metadata": 9007199254740999/);
   assert.match(body, /2026-12-27T13:00:00\.123456\+00:00/);
   assert.match(body, /2026-12-27T14:00:00\.654321\+00:00/);
@@ -74,4 +75,9 @@ test('exports and imports the exact Follow history through the operator listener
   const repository = new FollowRepository({db, embyCheckIntervalMinutes: 5});
   const next = await repository.register(normalizeRegistration(registrationPayload()));
   assert.equal(next.root.id, exported.nextId);
+  await resetDatabase();
+  const previousFormat = body.replace(/"site_check_from_at": (?:null|"[^"]+"), /g, '');
+  assert.equal(Object.hasOwn(JSON.parse(previousFormat).rows[0], 'site_check_from_at'), false);
+  assert.equal((await post(previousFormat)).status, 201);
+  assert.equal((await (await get()).json()).rows[0].site_check_from_at, null);
 });

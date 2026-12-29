@@ -39,6 +39,7 @@ Il prefisso è `/webui/api`.
 | `GET /follows/{root}/emby-coverage` | — | `200`. `{episodes}` nelle qualità selezionate. Lettura Emby senza modifiche al run. `502` se Emby non risponde correttamente. |
 | `PATCH /follows/{root}` | `{"follow_enabled":false}` | `200`. `{rootWorkflowId,followEnabled}`. |
 | `PATCH /follows/{root}/site-wait` | `{"days":7}` | `200`. `{siteWaitDays}`. Accetta un numero positivo anche frazionario. |
+| `PATCH /follows/{root}/site-check-from` | `{"at":"2026-12-30T16:30:00.000Z"}` oppure `{"at":null}` | `200`. `{siteCheckFromAt}`. Imposta o rimuove la data straordinaria in formato UTC. |
 | `PATCH /follows/{root}/runs/{workflowId}/expected-episodes` | `{"episodes":[2,3]}` | `200`. `{rootWorkflowId,workflowId,expectedRunEpisodes}`. |
 | `DELETE /follows/{root}` | — | `204`. Elimina la radice e tutti i suoi run. |
 | `POST /follows/{root}/check-sites` | — | `200`. `{result}`. |
@@ -50,7 +51,9 @@ Il prefisso è `/webui/api`.
 | `PATCH /log-level` | `{"level":"debug"}` | `200`. `{level}`. Valori `error`, `warn`, `info`, `debug`. Vale per il processo in esecuzione. |
 | `POST /imports/legacy-follows` | `{"rows":[...]}` | `201`. Contatori `{rows,roots,children}`. |
 
-Le schede includono l’identità della stagione, stato, scadenze dei controlli, `siteWaitDays`, `embyCoverage`, `expectedRunEpisodes`, `expectedEpisodeCount`, `lastError`, `episodeSchedule`, `lastCalendarCheckAt`, `sources` e `runs`. Ogni run espone `runNumber`, `workflowId`, `rarCount`, `episodes` e `startedAt`. Gli episodi ricavati dai nomi degli archivi in `runs[].episodes` sono informazioni per la WebUI.
+Le schede includono l’identità della stagione, stato, scadenze dei controlli, `siteWaitDays`, `siteCheckFromAt`, `embyCoverage`, `expectedRunEpisodes`, `expectedEpisodeCount`, `lastError`, `episodeSchedule`, `lastCalendarCheckAt`, `sources` e `runs`. Ogni run espone `runNumber`, `workflowId`, `rarCount`, `episodes` e `startedAt`. Gli episodi ricavati dai nomi degli archivi in `runs[].episodes` sono informazioni per la WebUI.
+
+La data straordinaria sostituisce l’attesa dopo l’ultimo run. Se la scansione non trova link nuovi, resta in vigore la frequenza dei controlli siti. Il primo nuovo run registrato ripristina l’attesa ordinaria della stagione. La WebUI interpreta giorno e ora in `Europe/Rome`.
 
 Per impostare gli **episodi attesi**, usare l’ID dell’ultimo workflow sotto la sua radice. Vale anche per il run 1, con `workflowId` uguale a `root`. La stagione deve essere abilitata e in `waiting_emby`. `episodes` è una lista non vuota di interi non negativi, che il backend ordina e deduplica. L’operazione aggiorna solo gli attesi e conserva la scadenza Emby. Il controllo successivo resta in attesa finché Emby li conferma tutti. In caso di successo della stagione il servizio conserva i run e invia la notifica di completamento.
 
@@ -69,7 +72,7 @@ Una richiesta Basic senza credenziali valide dà `401` e richiede Basic Auth. He
 | `GET /operator/api/follow/snapshot` | `200`. Snapshot nativo JSON con `schemaVersion`, `nextId` e tutte le righe di `follow_runs`. Disponibile anche fuori manutenzione per gli export periodici. |
 | `POST /operator/api/follow/snapshot` | `201`. Contatori `{rows,roots,children}`. Accetta il file JSON originale, con `X-Requested-With: XMLHttpRequest` e `Content-Type: application/json`. Richiede un DB vuoto con le migration correnti e Follow in manutenzione. |
 
-Il limite dello snapshot è 16 MiB. Il file contiene lo storico operativo e va tenuto in un percorso protetto. Inviare i byte originali dell’export per conservare i valori JSON numerici e i timestamp alla precisione del database. L’import conserva gli ID e il prossimo identificativo e conclude tutto in una transazione. Lo schema resta quello delle migration già esistenti.
+Il limite dello snapshot è 16 MiB. Il file contiene lo storico operativo e va tenuto in un percorso protetto. Inviare i byte originali dell’export per conservare i valori JSON numerici e i timestamp alla precisione del database. L’import conserva gli ID e il prossimo identificativo e conclude tutto in una transazione. Lo schema è gestito dalle migration. Gli snapshot precedenti senza `site_check_from_at` restano importabili.
 
 | Risposta import | Significato |
 | --- | --- |
