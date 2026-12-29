@@ -59,7 +59,7 @@ function buildRuntime(config = loadConfig()) {
     try { await delivery; }
     finally { activationNotifications.delete(delivery); }
   }
-  const app = createApp({config, repository, orchestrator, notify: notifyActivation, logger,
+  const app = createApp({config, repository, orchestrator, checker, notify: notifyActivation, logger,
     importLegacy: rows => importTcsFollowRows({db: database, rows})});
   const operatorApp = config.server.operatorPort == null ? null : createOperatorApp({
     server: config.server, history: createFollowSnapshot({db: database}), logger

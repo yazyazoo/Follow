@@ -137,12 +137,12 @@ function renderCalendar(card, root, runs) {
   const table = card.querySelector('.tv-table');
   table.hidden = rows.length === 0;
   card.querySelector('.calendar-empty').hidden = rows.length !== 0;
-  table.tBodies[0].append(...rows.map(row => episodeRow(root, row)));
+  table.tBodies[0].replaceChildren(...rows.map(row => episodeRow(root, row)));
 
   if (root.lastCalendarCheckAt) {
     const checked = card.querySelector('.calendar-check');
     checked.hidden = false;
-    checked.append('Ultima verifica · ', time(root.lastCalendarCheckAt));
+    checked.replaceChildren('Ultima verifica · ', time(root.lastCalendarCheckAt));
   }
 
   if (!rows.length) return;
@@ -158,6 +158,7 @@ function renderCalendar(card, root, runs) {
   card.querySelector('.scheduled-count').textContent = unreleased ? scheduled.length + ' / ' + unreleased : '0';
   card.querySelector('.run-count').textContent = runEpisodes;
   const bar = card.querySelector('.episode-bar');
+  bar.replaceChildren();
   const parts = [
     ['run', 'Nei run', runEpisodes],
     ['available', 'Usciti su JW, fuori dai run', availableOutsideRuns],
@@ -259,6 +260,21 @@ function render(root, open) {
   const sources = (root.sources || []).map(sourceRow);
   card.querySelector('.sources').append(...(sources.length ? sources : [element('li', 'Nessuna sorgente')]));
   renderCalendar(card, root, runs);
+  if (!Array.isArray(root.embyCoverage?.episodes)) {
+    const loadCoverage = async () => {
+      if (!card.open) return;
+      card.removeEventListener('toggle', loadCoverage);
+      const note = card.querySelector('.emby-coverage-feedback');
+      try {
+        const embyCoverage = await apiRequest('/follows/' + encodeURIComponent(root.rootWorkflowId) + '/emby-coverage');
+        renderCalendar(card, {...root, embyCoverage}, runs);
+      } catch {
+        showFeedback(note, 'Impossibile verificare la copertura Emby.', true);
+      }
+    };
+    card.addEventListener('toggle', loadCoverage);
+    if (card.open) void loadCoverage();
+  }
   renderActions(card, root);
   renderSiteWait(card, root.siteWaitDays);
   return card;

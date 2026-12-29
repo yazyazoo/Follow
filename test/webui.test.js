@@ -121,3 +121,46 @@ test('protects the log controls and removal with WebUI auth and the mutation hea
   assert.equal((await remove('root-1', headers)).status, 204);
   assert.deepEqual(removed, ['root-1']);
 });
+
+test('counts all episodes in a compact TitanHD pack without filling gaps on other sites', () => {
+  const runs = [{runNumber: 1, workflowId: 'root-1', rarLinks: [
+    'https://archive.example/Show.S06E01E04.2160p.part01.rar',
+    'https://archive.example/Show.S06E01E04.1080p.part01.rar'
+  ]}, {runNumber: 2, workflowId: 'child-2', rarLinks: [
+    'https://archive.example/Show.S06E07-E09.1080p.part01.rar'
+  ]}, {runNumber: 3, workflowId: 'child-3', rarLinks: [
+    'https://archive.example/Show.S06E10-1080p.part01.rar'
+  ]}];
+  const root = {seasonNumber: 6, registration: {submittedEpisodes: [1, 4], versions: [
+    {siteId: 'titanhd', quality: '2160p'}, {siteId: 'titanhd', quality: '1080p'}
+  ]}};
+  assert.deepEqual(followDto(root, runs).runs.map(run => run.episodes), [[1, 2, 3, 4], [7, 8, 9], [10]]);
+  root.registration.versions[0].siteId = 'hditaliabits';
+  assert.deepEqual(followDto(root, runs).runs[0].episodes, [1, 4]);
+  assert.deepEqual(followDto(root, [{...runs[0], rarLinks: []}]).runs[0].episodes, [1, 4]);
+});
+
+test('reads Emby coverage for an active historical run through the authenticated WebUI', async t => {
+  const root = {rootWorkflowId: 'root-1', status: 'active', seasonNumber: 6};
+  const calls = [];
+  const app = createApp({
+    config: {server: {apiToken: 'api', webUsername: 'operator', webPassword: 'local-token'}},
+    repository: {async getRoot(id) { return id === root.rootWorkflowId ? root : null; }},
+    orchestrator: {},
+    checker: {async captureCoverage(value) {
+      calls.push(value);
+      return {episodes: [1, 2, 3, 4]};
+    }},
+    logger: {error() {}}
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/webui/api/follows/';
+  const headers = {authorization: 'Basic ' + Buffer.from('operator:local-token').toString('base64')};
+  assert.equal((await fetch(base + 'root-1/emby-coverage')).status, 401);
+  assert.equal((await fetch(base + 'other/emby-coverage', {headers})).status, 404);
+  assert.deepEqual(await (await fetch(base + 'root-1/emby-coverage', {headers})).json(), {episodes: [1, 2, 3, 4]});
+  assert.deepEqual(calls, [root]);
+  assert.equal(root.status, 'active');
+});

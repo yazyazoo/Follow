@@ -26,28 +26,35 @@ function calendarEpisode(episode) {
 }
 
 function iso(value) { return value ? new Date(value).toISOString() : null; }
-function episodesFromLinks(links, seasonNumber) {
+function episodesFromLinks(links, seasonNumber, titanPack) {
   const episodes = [];
   for (const link of Array.isArray(links) ? links : []) {
     let fileName;
     try { fileName = decodeURIComponent(new URL(link).pathname.split('/').pop()); }
     catch { continue; }
     let standard = false;
-    for (const match of fileName.matchAll(/S(\d{1,3})((?:E\d{1,3})+)/ig)) {
+    for (const match of fileName.matchAll(/S(\d{1,3})((?:E\d{1,3}(?!\d))+)(?:[-–—]E?(\d{1,3})(?![a-z\d]))?/ig)) {
       if (Number(match[1]) !== seasonNumber) continue;
       standard = true;
-      for (const episode of match[2].matchAll(/E(\d{1,3})/ig)) episodes.push(Number(episode[1]));
+      const listed = [...match[2].matchAll(/E(\d{1,3})/ig)].map(episode => Number(episode[1]));
+      episodes.push(...listed);
+      // TitanHD uses a compact pair as the bounds of a pack, for example S06E01E04.
+      const bounds = match[3] ? [listed.at(-1), Number(match[3])]
+        : titanPack && listed.length === 2 ? listed : null;
+      if (bounds) for (let number = bounds[0] + 1; number <= bounds[1]; number++) episodes.push(number);
     }
     if (!standard) {
       const obfuscated = fileName.match(new RegExp(`S0*${seasonNumber}3(\\d{1,3})(?!\\d)`, 'i'));
       if (obfuscated) episodes.push(Number(obfuscated[1]));
     }
   }
-  return [...new Set(episodes)].sort((left, right) => left - right);
+  return episodes;
 }
 
 function dto(root, runs) {
   const registration = root.registration || {};
+  const versions = registration.versions || [];
+  const titanPack = versions.length > 0 && versions.every(version => version.siteId === 'titanhd');
   return {rootWorkflowId: root.rootWorkflowId, title: registration.title || '', tmdbId: root.tmdbId,
     seasonNumber: root.seasonNumber, followEnabled: root.followEnabled, status: root.status,
     nextSiteCheckAt: iso(root.nextSiteCheckAt), nextEmbyCheckAt: iso(root.nextEmbyCheckAt),
@@ -57,15 +64,21 @@ function dto(root, runs) {
     episodeSchedule: (root.episodeSchedule || []).map(calendarEpisode),
     expectedEpisodeCount: root.expectedEpisodeCount || root.tmdbEpisodeCount || null,
     lastCalendarCheckAt: iso(root.lastJwCheckAt),
-    sources: (registration.versions || []).map(version => ({quality: version.quality,
+    sources: versions.map(version => ({quality: version.quality,
       videoCodec: version.videoCodec || null, siteId: version.siteId, articleUrl: version.articleUrl,
       landingUrl: version.deliveryPath?.lastUnlockedUrl || version.landingUrl})),
-    runs: runs.map(run => ({runNumber: run.runNumber, workflowId: run.workflowId,
-      rarCount: Array.isArray(run.rarLinks) ? run.rarLinks.length : 0,
-      episodes: episodesFromLinks(run.rarLinks, root.seasonNumber), startedAt: iso(run.startedAt)}))};
+    runs: runs.map(run => {
+      const episodes = episodesFromLinks(run.rarLinks, root.seasonNumber, titanPack);
+      if (run.runNumber === 1 && Array.isArray(registration.submittedEpisodes)) {
+        episodes.push(...registration.submittedEpisodes.filter(number => Number.isSafeInteger(number) && number >= 0));
+      }
+      return {runNumber: run.runNumber, workflowId: run.workflowId,
+        rarCount: Array.isArray(run.rarLinks) ? run.rarLinks.length : 0,
+        episodes: [...new Set(episodes)].sort((a, b) => a - b), startedAt: iso(run.startedAt)};
+    })};
 }
 
-function createWebuiRouter({repository, orchestrator, logger, importLegacy}) {
+function createWebuiRouter({repository, orchestrator, checker, logger, importLegacy}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.post('/imports/legacy-follows', (req, res, next) => {
@@ -95,6 +108,20 @@ function createWebuiRouter({repository, orchestrator, logger, importLegacy}) {
     try { const roots = await repository.listRoots();
       res.json(await Promise.all(roots.map(async root => dto(root, await repository.listRuns(root.rootWorkflowId))))); }
     catch (error) { next(error); }
+  });
+  router.get('/follows/:rootWorkflowId/emby-coverage', async (req, res, next) => {
+    const {rootWorkflowId} = req.params;
+    if (!isWorkflowId(rootWorkflowId)) return res.status(404).json({error: 'follow_not_found'});
+    try {
+      const root = await repository.getRoot(rootWorkflowId);
+      if (!root) return res.status(404).json({error: 'follow_not_found'});
+      return res.json(await checker.captureCoverage(root));
+    } catch (error) {
+      if (['emby_unavailable', 'emby_invalid_response'].includes(error.code)) {
+        return res.status(502).json({error: 'emby_unavailable'});
+      }
+      return next(error);
+    }
   });
   function mutationAllowed(req, res) {
     if (req.get('x-requested-with') === 'XMLHttpRequest') return true;
