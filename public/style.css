@@ -122,7 +122,34 @@ a { color: var(--link); text-underline-offset: .16em; }
 
 
 .site-wait-form, .site-wait-form label, .site-check-from-form, .site-check-from-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; }
-.site-wait-form, .site-check-from-form { font-size: .87rem; }
+.site-wait-form, .site-check-from-form { position: relative; font-size: .87rem; }
+.field-help summary {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 1px solid #596575;
+  border-radius: 50%;
+  color: #b6d6fa;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+.field-help summary::-webkit-details-marker { display: none; }
+.field-help summary:hover, .field-help[open] summary { background: #2b3646; }
+.field-tip {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .35rem);
+  inset-inline-start: 0;
+  width: min(100%, 29rem);
+  padding: .65rem .8rem;
+  border: 1px solid #49515d;
+  border-radius: .6rem;
+  background: #23272e;
+  color: #ececec;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
+}
 .site-wait-form :is(select, input), .site-check-from-form input { min-height: 38px; border: 1px solid #49515d; border-radius: 7px;
   color: inherit; background: #23272e; font: inherit; padding: .3rem .5rem; }
 .site-wait-form input { width: 6rem; }
@@ -186,6 +213,9 @@ button:hover { background: #303743; }
 button:disabled { opacity: .6; cursor: wait; }
 
 @media (max-width: 560px) {
+  .site-wait-form, .site-check-from-form { column-gap: .45rem; }
+  .field-help + label { max-width: calc(100% - 2.1rem); }
+  .site-date-input input[type="text"] { width: 8.8rem; }
   .page-header, main { width: calc(100% - 1rem); }
   .page-header { margin-block: 1rem .7rem; }
   .follow-summary, .follow-body { padding: .65rem; }

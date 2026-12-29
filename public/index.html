@@ -15,8 +15,8 @@
     <h1>Follow</h1>
     <div class="log-tools">
       <label for="log-level">Livello log</label>
-      <select id="log-level" disabled><option>error</option><option>warn</option><option>info</option><option>debug</option></select>
-      <button id="open-log" type="button">Apri log</button>
+      <select id="log-level" title="Scegli il livello di dettaglio registrato da Follow." disabled><option>error</option><option>warn</option><option>info</option><option>debug</option></select>
+      <button id="open-log" title="Mostra gli eventi recenti e la diagnostica degli errori." type="button">Apri log</button>
       <span id="log-feedback" role="status" hidden></span>
     </div>
   </header>
@@ -34,7 +34,7 @@
             <span class="episode-progress tv-badge"></span>
             <span class="summary-status">
               <span class="state tv-badge"></span>
-              <span class="site-timeout-next" title="Prossimo controllo siti" hidden></span>
+              <span class="site-timeout-next" title="Prima scadenza utile per il prossimo controllo automatico dei siti, in ora italiana." hidden></span>
             </span>
             <span class="episode-bar" role="img" hidden></span>
           </span>
@@ -42,22 +42,39 @@
       </summary>
       <div class="follow-body">
         <nav class="actions" aria-label="Azioni Follow">
-          <button type="button" class="action-resume" data-action="resume" aria-expanded="false">Sblocca Follow</button>
-          <button type="button" data-action="update-calendar">Aggiorna calendario JustWatch</button>
-          <button type="button" data-action="check-emby">Controlla Emby ora</button>
-          <button type="button" data-action="check-sites">Controlla siti ora</button>
-          <button type="button" class="action-remove" data-action="remove">Rimuovi tutti i record dal DB</button>
+          <button type="button" class="action-resume" data-action="resume" aria-expanded="false" title="Mostra le opzioni per riprendere i controlli dopo un errore.">Sblocca Follow</button>
+          <button type="button" data-action="update-calendar" title="Rilegge da JustWatch date e disponibilità in Italia.">Aggiorna calendario JustWatch</button>
+          <button type="button" data-action="check-emby" title="Verifica subito se gli episodi attesi dal run sono già presenti in Emby.">Controlla Emby ora</button>
+          <button type="button" data-action="check-sites" title="Scansiona i siti subito, anche durante l’attesa. Se trova nuovi link, può avviare un run.">Controlla siti ora</button>
+          <button type="button" class="action-remove" data-action="remove" title="Chiede conferma prima di cancellare le impostazioni e tutti i run di questo follow dal database.">Rimuovi tutti i record dal DB</button>
           <button type="button" class="action-toggle" data-action="toggle"></button>
         </nav>
         <div class="resume-options" hidden>
-          <button type="button" data-action="resume-sites">Sblocca per i siti</button>
-          <button type="button" data-action="resume-emby">Sblocca per Emby</button>
+          <button type="button" data-action="resume-sites" title="Rimette il follow in stato attivo per riprendere i controlli dei siti.">Sblocca per i siti</button>
+          <button type="button" data-action="resume-emby" title="Rimette il follow in attesa degli episodi su Emby.">Sblocca per Emby</button>
         </div>
         <p class="action-feedback" role="status" hidden></p>
         <section class="follow-error error" aria-label="Ultimo errore" hidden></section>
+        <form class="site-check-from-form" aria-label="Controlla i siti dal">
+          <details class="field-help" name="follow-field-help">
+            <summary aria-label="Come funziona la data di inizio dei controlli">?</summary>
+            <p class="field-tip">La data e l’ora salvate sostituiscono temporaneamente l’attesa dall’ultimo run. Da quel momento Follow può scansionare i siti al primo passaggio dello scheduler. Se non trova nuovi link, riprova ogni 6 ore con la configurazione standard. Al prossimo run la data si azzera e torna a valere l’attesa in giorni. Puoi usare «Controlla siti ora» anche prima della scadenza.</p>
+          </details>
+          <label title="Scegli il giorno da cui partire con i controlli automatici dei siti.">Controlla i siti dal
+            <span class="site-date-input"><input type="text" name="day" placeholder="Scegli giorno" required></span>
+          </label>
+          <label>Ora italiana <input type="time" name="clock" value="00:00" title="Orario di Roma, con ora legale quando in vigore." required></label>
+          <button type="submit" title="Salva la data e l’ora di inizio per questo follow.">Salva data</button>
+          <button type="submit" value="clear" title="Toglie la data di inizio e torna all’attesa dall’ultimo run." formnovalidate hidden>Annulla data</button>
+          <span class="site-check-from-feedback" role="status" hidden></span>
+        </form>
         <form class="site-wait-form" aria-label="Attesa scansione siti">
+          <details class="field-help" name="follow-field-help">
+            <summary aria-label="Come funziona l’attesa dei siti dopo l’ultimo run">?</summary>
+            <p class="field-tip">I giorni si contano dalla data e dall’ora di avvio dell’ultimo run. Il valore predefinito è 7 giorni. Scaduta l’attesa, Follow controlla i siti e riprova ogni 6 ore con la configurazione standard finché non parte un nuovo run. Una data salvata sopra ha precedenza fino al run successivo.</p>
+          </details>
           <label>Attesa siti dopo l’ultimo run
-            <select name="siteWait">
+            <select name="siteWait" title="Scegli quanti giorni aspettare dall’avvio dell’ultimo run.">
               <option value="1">1 giorno</option>
               <option value="2">2 giorni</option>
               <option value="3">3 giorni</option>
@@ -68,22 +85,13 @@
               <option value="custom">Personalizzato</option>
             </select>
           </label>
-          <label class="custom-wait" hidden>Giorni <input name="customDays" type="number" step="any" inputmode="decimal" disabled></label>
-          <button type="submit">Salva attesa</button>
+          <label class="custom-wait" hidden>Giorni <input name="customDays" type="number" step="any" inputmode="decimal" title="Puoi indicare una frazione di giorno. Per esempio, 6,5 giorni sono 6 giorni e 12 ore." disabled></label>
+          <button type="submit" title="Salva l’attesa in giorni per questo follow.">Salva attesa</button>
           <span class="wait-feedback" role="status" hidden></span>
-        </form>
-        <form class="site-check-from-form" aria-label="Controlla i siti dal">
-          <label>Controlla i siti dal
-            <span class="site-date-input"><input type="text" name="day" placeholder="Scegli giorno" required></span>
-          </label>
-          <label>Ora italiana <input type="time" name="clock" required></label>
-          <button type="submit">Salva data</button>
-          <button type="submit" value="clear" formnovalidate hidden>Annulla data</button>
-          <span class="site-check-from-feedback" role="status" hidden></span>
         </form>
         <p class="next-check" hidden></p>
         <section class="run-overview" aria-label="Episodi inviati">
-          <dl class="submitted-episodes"><dt>Episodi inviati</dt><dd></dd></dl>
+          <dl class="submitted-episodes"><dt title="Episodi assegnati ai run di questa stagione. La conferma è nella colonna Emby.">Episodi inviati</dt><dd></dd></dl>
           <ul class="episode-legend" aria-label="Legenda avanzamento" hidden>
             <li><span class="episode-swatch segment-confirmed"></span> Confermati in Emby</li>
             <li><span class="episode-swatch segment-pending"></span> Inviati, da confermare</li>
@@ -91,12 +99,12 @@
           </ul>
         </section>
         <section>
-          <h3>Sorgenti</h3>
+          <h3 title="Siti e versioni video controllati da questo follow.">Sorgenti</h3>
           <ul class="sources"></ul>
         </section>
 
         <section class="tv-card">
-          <h3>Calendario JustWatch</h3>
+          <h3 title="Date e disponibilità in Italia. Il calendario è informativo e non avvia scansioni.">Calendario JustWatch</h3>
           <p class="tv-caption calendar-check" hidden></p>
           <p class="tv-caption calendar-empty" hidden>Nessun episodio da mostrare.</p>
           <p class="tv-caption emby-coverage-feedback" role="status" hidden></p>
@@ -104,10 +112,10 @@
             <thead role="rowgroup">
               <tr role="row">
                 <th scope="col">Episodio</th>
-                <th scope="col">Data</th>
-                <th scope="col">Stato JW</th>
-                <th scope="col">Scaricato</th>
-                <th scope="col">Emby</th>
+                <th scope="col" title="Data italiana dell’episodio riportata da JustWatch.">Data</th>
+                <th scope="col" title="Disponibilità su JustWatch in Italia.">Stato JW</th>
+                <th scope="col" title="Run associato all’episodio, con ID del workflow e data di avvio.">Scaricato</th>
+                <th scope="col" title="Spunta per un episodio presente, croce per un episodio assente, trattino se manca una verifica.">Emby</th>
               </tr>
             </thead>
             <tbody role="rowgroup"></tbody>
@@ -120,7 +128,7 @@
 <dialog id="follow-log" aria-labelledby="log-title">
   <div class="log-heading"><h2 id="log-title">Log Follow</h2><form method="dialog"><button>Chiudi</button></form></div>
   <p class="tv-caption">Eventi recenti del servizio</p>
-  <div class="log-filters"><label>Cerca <input id="log-search" type="search"></label><button id="refresh-log" type="button">Aggiorna</button></div>
+  <div class="log-filters"><label>Cerca <input id="log-search" title="Filtra gli eventi caricati per testo, codice o ID workflow." type="search"></label><button id="refresh-log" title="Carica gli eventi più recenti di Follow." type="button">Aggiorna</button></div>
   <pre id="log-lines" aria-live="polite"></pre>
 </dialog>
 </body>

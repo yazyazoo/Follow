@@ -8,14 +8,14 @@ const list = document.querySelector('#follows');
 const feedback = document.querySelector('#feedback');
 const template = document.querySelector('#follow-template');
 const states = {
-  active: ['Attivo', 'available'],
-  site_timeout: ['In timeout', 'scheduled'],
-  scanning_sites: ['Scansione siti', 'scheduled'],
-  waiting_emby: ['Attesa Emby', 'scheduled'],
-  checking_emby: ['Controllo Emby', 'scheduled'],
-  completed: ['Completato', 'available'],
-  error: ['In errore', 'error'],
-  disabled: ['Disattivato', 'unknown']
+  active: ['Attivo', 'available', 'Il follow attende il prossimo controllo dei siti.'],
+  site_timeout: ['In timeout', 'scheduled', 'I controlli automatici dei siti sono in attesa della scadenza indicata.'],
+  scanning_sites: ['Scansione siti', 'scheduled', 'Follow sta cercando nuovi link nelle sorgenti.'],
+  waiting_emby: ['Attesa Emby', 'scheduled', 'Un run è partito. Follow attende che gli episodi risultino presenti in Emby.'],
+  checking_emby: ['Controllo Emby', 'scheduled', 'Follow sta verificando gli episodi in Emby.'],
+  completed: ['Completato', 'available', 'Follow ha confermato in Emby gli episodi richiesti per la stagione.'],
+  error: ['In errore', 'error', 'I controlli sono sospesi. Apri la scheda per leggere la causa tecnica.'],
+  disabled: ['Disattivato', 'unknown', 'I controlli per questo follow sono disabilitati.']
 };
 
 function element(tag, value, className) {
@@ -57,6 +57,8 @@ function sourceRow(source) {
     if (href) {
       const link = element('a', href);
       link.href = href;
+      link.title = label === 'Articolo' ? 'Apri l’articolo della sorgente in una nuova scheda.'
+        : 'Apri la pagina da cui Follow legge i link in una nuova scheda.';
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       address.append(link);
@@ -135,7 +137,7 @@ function renderProgress(card, root, submitted, present) {
   const total = root.expectedEpisodeCount || 0;
   const badge = card.querySelector('.episode-progress');
   badge.textContent = submitted.length + ' / ' + (total || '—') + ' episodi';
-  badge.title = 'Episodi nei run / episodi totali';
+  badge.title = 'Episodi unici assegnati ai run sul totale previsto per la stagione.';
 
   const bar = card.querySelector('.episode-bar');
   bar.hidden = !total;
@@ -184,6 +186,7 @@ function renderActions(card, root) {
   const toggle = card.querySelector('[data-action="toggle"]');
   toggle.textContent = enabled ? 'Disabilita' : 'Abilita';
   toggle.dataset.enabled = String(!enabled);
+  toggle.title = enabled ? 'Sospende i controlli e conserva i run di questo follow.' : 'Riabilita i controlli di questo follow.';
 }
 
 function errorDetails(container, failure) {
@@ -247,7 +250,8 @@ function renderSiteCheckFrom(card, at) {
   const saved = at || '';
   if (form.dataset.savedAt === saved || form.matches(':focus-within')) return;
   form.dataset.savedAt = saved;
-  const [day, clock] = saved ? italyLocalTime.format(new Date(saved)).split(' ') : ['', ''];
+  const [day, clock] = saved ? italyLocalTime.format(new Date(saved)).split(' ')
+    : ['', form.elements.clock.defaultValue];
   const input = form.elements.day;
   if (input._flatpickr) input._flatpickr.setDate(day, false);
   else input.value = day;
@@ -257,11 +261,11 @@ function renderSiteCheckFrom(card, at) {
 
 function renderStatus(card, root) {
   const phase = root.displayStatus ?? (root.followEnabled ? root.status : 'disabled');
-  const [label, tone] = states[phase] || [root.status, 'unknown'];
+  const [label, tone, explanation] = states[phase] || [root.status, 'unknown', ''];
   const state = card.querySelector('.state');
   state.textContent = label;
   state.className = 'state tv-badge ' + tone;
-  state.title = phase === 'site_timeout' ? 'Attesa dopo l’ultimo run' : '';
+  state.title = explanation;
   const headerDue = card.querySelector('.site-timeout-next');
   headerDue.hidden = phase !== 'site_timeout' || !root.nextSiteCheckAt;
   if (!headerDue.hidden) headerDue.replaceChildren('Siti · ', time(root.nextSiteCheckAt));
@@ -270,7 +274,10 @@ function renderStatus(card, root) {
   const due = inEmby ? root.nextEmbyCheckAt : root.status === 'active' ? root.nextSiteCheckAt : null;
   const next = card.querySelector('.next-check');
   next.hidden = !root.followEnabled || !due || !headerDue.hidden;
-  if (!next.hidden) next.replaceChildren(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
+  if (!next.hidden) {
+    next.replaceChildren(inEmby ? 'Scadenza controllo Emby · ' : 'Scadenza controllo siti · ', time(due));
+    next.title = 'Scadenza del prossimo controllo automatico in ora italiana.';
+  }
   renderSiteCheckFrom(card, root.siteCheckFromAt);
 }
 
@@ -305,7 +312,7 @@ function render(root, open) {
     onReady: (_days, _value, picker) => picker.calendarContainer.classList.add('follow-date-calendar'),
     onChange: days => {
       const clock = siteCheckForm.elements.clock;
-      if (days.length && !clock.value) clock.value = '00:00';
+      if (days.length && !clock.value) clock.value = clock.defaultValue;
     }
   });
   if (root.lastError) errorDetails(card.querySelector('.follow-error'), root.lastError);
