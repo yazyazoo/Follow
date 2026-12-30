@@ -61,6 +61,7 @@ test('loadConfig returns the complete immutable runtime contract', () => {
   });
   assert.equal(config.server.port, 3210);
   assert.equal(config.browser.attempts, 3);
+  assert.equal(config.browser.http502RetryDelayMs, 60_000);
   assert.equal(config.database.url, validEnv().DATABASE_URL);
   assert.equal(config.taskflow.baseUrl, 'https://taskflow.example');
   assert.equal(config.emby.apiToken, 'emby-secret');
@@ -97,6 +98,8 @@ test('loadConfig rejects invalid booleans, numbers, URLs, cron, timezone and log
     ['FOLLOW_SITE_SCAN_INTERVAL_HOURS', '0'],
     ['FOLLOW_SITE_WAIT_DAYS', '0'],
     ['FOLLOW_LANDING_ATTEMPTS', '1.5'],
+    ['FOLLOW_LANDING_502_RETRY_DELAY_MS', '0'],
+    ['FOLLOW_LANDING_502_RETRY_DELAY_MS', '2147483648'],
     ['TASKFLOW_BASE_URL', 'https://user:pass@taskflow.example/path'],
     ['FOLLOW_AUTOMATION_CRON', 'not a cron'],
     ['FOLLOW_TIMEZONE', 'Mars/Olympus'],
@@ -124,6 +127,11 @@ test('maintenance and the private operator port opt in without changing existing
 test('a configured default site wait can include a fraction of a day', () => {
   const {loadConfig} = require('../src/config');
   assert.equal(loadConfig({...validEnv(), FOLLOW_SITE_WAIT_DAYS: '6.5'}).scheduler.siteWaitDays, 6.5);
+});
+
+test('HTTP 502 retry delay can be set in the environment', () => {
+  const {loadConfig} = require('../src/config');
+  assert.equal(loadConfig({...validEnv(), FOLLOW_LANDING_502_RETRY_DELAY_MS: '20000'}).browser.http502RetryDelayMs, 20_000);
 });
 
 module.exports = {validEnv};

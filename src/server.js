@@ -28,6 +28,7 @@ function buildRuntime(config = loadConfig()) {
     siteWaitDays: config.scheduler.siteWaitDays, embyCheckIntervalMinutes: config.scheduler.embyCheckIntervalMinutes});
   const reader = createLandingReader({sites: adapters, credentialsFile: config.sites.credentialsFile,
     attempts: config.browser.attempts, attemptTimeoutMs: config.browser.attemptTimeoutMs,
+    http502RetryDelayMs: config.browser.http502RetryDelayMs,
     executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,
     profileDir: config.browser.profileDir, launchTimeoutMs: config.browser.launchTimeoutMs,
     actionTimeoutMs: config.browser.actionTimeoutMs,

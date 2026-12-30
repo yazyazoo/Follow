@@ -38,6 +38,14 @@ test('keeps the approved TCS Follow failure notification schema', () => {
   ].join('\n'));
 });
 
+test('failure notification includes the HTTP response status when available', () => {
+  const message = formatFollowFailure({root, phase: 'landing', detail: 'landing_temporarily_unavailable',
+    context: {attempts: 3}, diagnostic: {stage: 'login', message: 'landing_temporarily_unavailable', httpStatus: 502}});
+  assert.match(message, /^Tentativi: 3$/m);
+  assert.match(message, /^Fase tecnica: login$/m);
+  assert.match(message, /^Risposta HTTP: 502$/m);
+});
+
 test('activation waits for Emby instead of claiming acquisition', () => {
   assert.match(formatFollowActivated({root}),
     /Stato: registrazione ricevuta; in attesa della verifica Emby$/);

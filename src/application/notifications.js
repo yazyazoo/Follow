@@ -295,6 +295,7 @@ function diagnosticLines(diagnostic) {
   return [
     `Fase tecnica: ${encodedText(stage, 'non disponibile', 300)}`,
     `Causa: ${encodedText(cause, 'Errore senza dettaglio', 300)}`,
+    ...(Number.isInteger(diagnostic.httpStatus) ? [`Risposta HTTP: ${diagnostic.httpStatus}`] : []),
     ...(code ? [`Codice: ${encodedText(code, '', 120)}`] : [])
   ];
 }

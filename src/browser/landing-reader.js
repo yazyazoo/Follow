@@ -1,3 +1,4 @@
+const timers = require('node:timers/promises');
 const {loadCredentials, siteAccount} = require('./credentials');
 const {createSessionManager, ReaderFailure, browserNetworkCode, isBrowserProfileInUse,
   isTemporaryBrowserError, checkResponse} = require('./session-manager');
@@ -69,6 +70,7 @@ function diagnostic(error) {
     .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 512);
   const result = {stage: error.followStage || 'validation', name: error.name || 'Error',
     message: raw || 'Errore senza dettaglio'};
+  if (Number.isInteger(error.httpStatus)) result.httpStatus = error.httpStatus;
   if (isBrowserProfileInUse(error)) result.code = 'PROFILE_IN_USE';
   return result;
 }
@@ -77,7 +79,7 @@ function createLandingReader(options) {
   const withSession = options.sessionManager || createSessionManager(options);
   const sites = options.sites;
   const accounts = options.accounts || loadCredentials(options.credentialsFile);
-  const {attempts, attemptTimeoutMs, logger} = options;
+  const {attempts, attemptTimeoutMs, http502RetryDelayMs, logger} = options;
 
   function prepare(input, probing) {
     const adapter = sites.get(input.siteId);
@@ -205,9 +207,15 @@ function createLandingReader(options) {
           lastError = error;
           const outcome = failureOutcome(error);
           logger.warn('landing_attempt_failed', {
-            siteId: input.siteId, attempt, code: outcome.code, stage: error.followStage || 'validation'
+            siteId: input.siteId, attempt, code: outcome.code, stage: error.followStage || 'validation',
+            httpStatus: error.httpStatus
           });
           if (!retryable(outcome.code)) break;
+          if (error.httpStatus === 502 && attempt < attempts) {
+            logger.info('landing_retry_wait', {siteId: input.siteId, attempt, httpStatus: 502,
+              delayMs: http502RetryDelayMs});
+            await timers.setTimeout(http502RetryDelayMs);
+          }
         }
       }
       const outcome = failureOutcome(lastError);
@@ -215,7 +223,8 @@ function createLandingReader(options) {
         siteId: input.siteId,
         attempts: attemptsMade,
         code: outcome.code,
-        stage: lastError?.followStage || 'validation'
+        stage: lastError?.followStage || 'validation',
+        httpStatus: lastError?.httpStatus
       });
       return {...outcome, attempts: attemptsMade, diagnostic: diagnostic(lastError)};
     },

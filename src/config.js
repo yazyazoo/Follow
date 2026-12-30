@@ -146,6 +146,8 @@ function loadConfig(env = process.env) {
       privateLibrariesTimeoutMs: integer(env, 'FOLLOW_PRIVATE_LIBRARIES_TIMEOUT_MS'),
       attempts: integer(env, 'FOLLOW_LANDING_ATTEMPTS'),
       attemptTimeoutMs: integer(env, 'FOLLOW_LANDING_ATTEMPT_TIMEOUT_MS'),
+      http502RetryDelayMs: env.FOLLOW_LANDING_502_RETRY_DELAY_MS === undefined ? 60_000
+        : integer(env, 'FOLLOW_LANDING_502_RETRY_DELAY_MS', {max: 2_147_483_647}),
       environment: browserEnvironment(env)
     },
     sites: {credentialsFile: absolutePath(env, 'FOLLOW_SITES_CREDENTIALS_FILE')},

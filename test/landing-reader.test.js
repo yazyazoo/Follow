@@ -55,6 +55,31 @@ test('reader retries ProcessSingleton and succeeds on the next attempt', async (
   assert.equal(calls, 2);
 });
 
+test('waits after each HTTP 502 and reports the status when the last attempt fails', async t => {
+  const timers = require('node:timers/promises');
+  const {checkResponse} = require('../src/browser/session-manager');
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  const events = [];
+  t.mock.method(timers, 'setTimeout', async delayMs => { events.push(['wait', delayMs]); });
+  const setup = options({http502RetryDelayMs: 60_000, async sessionManager(_site, _account, action, attempt) {
+    events.push(['open', attempt]);
+    try { return await action(page()); }
+    finally { events.push(['close', attempt]); }
+  }});
+  setup.value.sites.get('fixture').login = async () => checkResponse({ok: () => false, status: () => 502});
+
+  const result = await createLandingReader(setup.value).readLanding(input);
+  assert.equal(result.code, 'landing_temporarily_unavailable');
+  assert.equal(result.attempts, 3);
+  assert.equal(result.diagnostic.stage, 'login');
+  assert.equal(result.diagnostic.httpStatus, 502);
+  assert.deepEqual(events, [
+    ['open', 1], ['close', 1], ['wait', 60_000],
+    ['open', 2], ['close', 2], ['wait', 60_000],
+    ['open', 3], ['close', 3]
+  ]);
+});
+
 test('a failed Brave launch retries only after its profile lock is released', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'follow-reader-'));
   let release;
@@ -216,6 +241,7 @@ for (const [expected, destination, status, challenge] of [
   assert.equal(result.code, expected);
   assert.equal(readArchives, false);
   if (status === 503) {
+    assert.equal(result.diagnostic.httpStatus, 503);
     assert.ok(setup.logs.some(({message, context}) => message === 'landing_phase_failed'
       && context.stage === 'landing_navigation' && context.httpStatus === 503));
   }
