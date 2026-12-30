@@ -39,7 +39,8 @@ test('accepts first-run registration on the Oltre il Paradiso aliases', async t 
     return {created: true, root: {...input, followEnabled: true, status: 'waiting_emby'}};
   }}});
   t.after(fixture.close);
-  const aliases = ['https://oltreilparadiso.link', 'https://oltreilparadiso.fans', 'https://oltreilparadiso.foo'];
+  const aliases = ['https://oltreilparadiso.link', 'https://oltreilparadiso.fans',
+    'https://oltreilparadiso.foo', 'https://oltreilparadiso.eu'];
   for (const origin of aliases) {
     const articleUrl = origin + '/example.html';
     const body = payload();
