@@ -9,11 +9,13 @@
   <script src="/webui/api/calendar/flatpickr.min.js" defer></script>
   <script src="/webui/api/calendar/l10n/it.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/scraper-tests.js" defer></script>
 </head>
 <body>
   <header class="page-header">
     <h1>Follow</h1>
     <div class="log-tools">
+      <button type="button" id="open-scraper-tests" title="Verifica gli scraper sul server Follow senza avviare run.">Test scraper</button>
       <label for="log-level">Livello log</label>
       <select id="log-level" title="Scegli il livello di dettaglio registrato da Follow." disabled><option>error</option><option>warn</option><option>info</option><option>debug</option></select>
       <button id="open-log" title="Mostra gli eventi recenti e la diagnostica degli errori." type="button">Apri log</button>
@@ -125,6 +127,23 @@
       </div>
     </details>
   </template>
+<dialog id="scraper-tests" aria-labelledby="scraper-test-title">
+  <div class="log-heading">
+    <h2 id="scraper-test-title">Test scraper</h2>
+    <form method="dialog"><button>Chiudi</button></form>
+  </div>
+  <div class="log-filters">
+    <button id="run-scraper-tests" type="button" disabled>Esegui test</button>
+    <p id="scraper-test-feedback" role="status" hidden></p>
+  </div>
+  <ul id="scraper-test-results" aria-label="Esiti per sito"></ul>
+  <div class="log-filters">
+    <select id="scraper-gemini-site" aria-label="Scraper da inviare a Gemini" hidden></select>
+    <button id="send-scraper-gemini" type="button" disabled>Invia a Gemini</button>
+    <p id="scraper-gemini-feedback" role="status" hidden></p>
+  </div>
+  <pre id="scraper-gemini-output" hidden></pre>
+</dialog>
 <dialog id="follow-log" aria-labelledby="log-title">
   <div class="log-heading"><h2 id="log-title">Log Follow</h2><form method="dialog"><button>Chiudi</button></form></div>
   <p class="tv-caption">Eventi recenti del servizio</p>

@@ -151,6 +151,11 @@ function loadConfig(env = process.env) {
       environment: browserEnvironment(env)
     },
     sites: {credentialsFile: absolutePath(env, 'FOLLOW_SITES_CREDENTIALS_FILE')},
+    scraperTests: {
+      samplesFile: env.FOLLOW_SCRAPER_TEST_CASES_FILE === undefined ? null
+        : absolutePath(env, 'FOLLOW_SCRAPER_TEST_CASES_FILE'),
+      gemini: {apiKey: env.GEMINI_API_KEY?.trim() || null, model: env.FOLLOW_GEMINI_MODEL?.trim() || null}
+    },
     taskflow: {
       baseUrl: baseUrl(env, 'TASKFLOW_BASE_URL'),
       adminToken: required(env, 'TASKFLOW_ADMIN_TOKEN'),

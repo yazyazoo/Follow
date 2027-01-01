@@ -87,3 +87,20 @@ docker compose --project-name follow-service -f compose.portainer.yaml config --
 ```
 
 Dopo un deploy autorizzato, verificare che PostgreSQL e Follow siano `healthy`, che `migrate` sia uscito con codice `0` e che la WebUI risponda sulla rete privata. Nginx Proxy Manager è gestito a parte. L’host `follow.redprimrose.mov` instrada la WebUI e il POST esatto `/api/follow/follows` verso `follow-service:3210`. TaskFlow e JDownloader restano sulla seedbox.
+
+### Test manuale degli scraper
+
+Per abilitare **Test scraper** nella WebUI, montare un JSON dei campioni in sola lettura
+sul container `follow`. Impostare `FOLLOW_SCRAPER_TEST_CASES_FILE` con il percorso
+assoluto interno. Il file è un array di versioni con `siteId`, `quality`,
+`sourceVariantKey`, `articleUrl` e `deliveryPath` come nel [contratto di
+registrazione](follow-registration.md). Usare un articolo già leggibile per sito.
+
+Il test legge i link con Brave sul server Follow e salta il «Ringrazia». Rimane un
+test manuale e restituisce conteggi, fase ed eventuale stato HTTP.
+
+Per abilitare **Invia a Gemini**, impostare `GEMINI_API_KEY` e `FOLLOW_GEMINI_MODEL`
+nel file env protetto di Follow. Il pulsante si abilita su un esito di parsing con
+link candidati individuati nell’articolo fuori dalla sezione selezionata. Gemini
+riceve selettore, fase, conteggi e nomi dei contenitori DOM. La risposta è una
+proposta mostrata in WebUI per la revisione dell’operatore.

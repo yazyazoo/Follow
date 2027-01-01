@@ -4,6 +4,8 @@ const {createDatabase} = require('./db');
 const {FollowRepository} = require('./repository');
 const {adapters} = require('./sites/registry');
 const {createLandingReader} = require('./browser/landing-reader');
+const {createSessionManager} = require('./browser/session-manager');
+const {createScraperTests} = require('./application/scraper-tests');
 const {browserEnvironment} = require('./browser/runtime-env');
 const {TaskflowClient} = require('./integrations/taskflow');
 const {EmbyClient} = require('./integrations/emby');
@@ -26,15 +28,12 @@ function buildRuntime(config = loadConfig()) {
   const database = createDatabase({url: config.database.url});
   const repository = new FollowRepository({db: database,
     siteWaitDays: config.scheduler.siteWaitDays, embyCheckIntervalMinutes: config.scheduler.embyCheckIntervalMinutes});
-  const reader = createLandingReader({sites: adapters, credentialsFile: config.sites.credentialsFile,
-    attempts: config.browser.attempts, attemptTimeoutMs: config.browser.attemptTimeoutMs,
-    http502RetryDelayMs: config.browser.http502RetryDelayMs,
-    executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,
-    profileDir: config.browser.profileDir, launchTimeoutMs: config.browser.launchTimeoutMs,
-    actionTimeoutMs: config.browser.actionTimeoutMs,
-    navigationTimeoutMs: config.browser.navigationTimeoutMs,
-    environment: browserEnvironment({runtimeDir: config.browser.runtimeDir, arch: process.arch,
-      baseEnv: config.browser.environment}), logger});
+  const browser = {...config.browser, environment: browserEnvironment({
+    runtimeDir: config.browser.runtimeDir, arch: process.arch, baseEnv: config.browser.environment})};
+  const sessionManager = createSessionManager({...browser, logger});
+  const readerOptions = {...browser, credentialsFile: config.sites.credentialsFile, sessionManager};
+  const reader = createLandingReader({...readerOptions, sites: adapters, logger});
+  const scraperTests = createScraperTests({...config.scraperTests, readerOptions});
   const taskflow = new TaskflowClient({baseUrl: config.taskflow.baseUrl,
     token: config.taskflow.adminToken, timeoutMs: config.taskflow.timeoutMs});
   const emby = new EmbyClient({baseUrl: config.emby.baseUrl,
@@ -60,13 +59,13 @@ function buildRuntime(config = loadConfig()) {
     try { await delivery; }
     finally { activationNotifications.delete(delivery); }
   }
-  const app = createApp({config, repository, orchestrator, checker, notify: notifyActivation, logger,
+  const app = createApp({config, repository, orchestrator, checker, notify: notifyActivation, logger, scraperTests,
     importLegacy: rows => importTcsFollowRows({db: database, rows})});
   const operatorApp = config.server.operatorPort == null ? null : createOperatorApp({
     server: config.server, history: createFollowSnapshot({db: database}), logger
   });
   const drainNotifications = () => Promise.allSettled([...activationNotifications]);
-  return {config, app, operatorApp, scheduler, database, logger, drainNotifications};
+  return {config, app, operatorApp, scheduler, database, logger, drainNotifications, scraperTests};
 }
 
 function listen(app, port, host) {
@@ -79,7 +78,7 @@ function closeListener(server) {
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-async function startServer({config, app, operatorApp, scheduler, database, logger, drainNotifications}) {
+async function startServer({config, app, operatorApp, scheduler, database, logger, drainNotifications, scraperTests}) {
   if (!config.server.enabled) throw new Error('follow_disabled');
 
   const operatorServer = operatorApp ? await listen(operatorApp, config.server.operatorPort, '127.0.0.1') : null;
@@ -96,7 +95,7 @@ async function startServer({config, app, operatorApp, scheduler, database, logge
     maintenance: config.server.maintenance, operatorPort: config.server.operatorPort});
   let stopping;
   async function finish() {
-    await Promise.all([scheduler.stop(), closeListener(server), operatorServer && closeListener(operatorServer)]);
+    await Promise.all([scheduler.stop(), closeListener(server), operatorServer && closeListener(operatorServer), scraperTests?.stop()]);
     await drainNotifications?.();
     await database.close();
     logger.info('follow_stopped');
