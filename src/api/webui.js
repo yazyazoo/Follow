@@ -91,7 +91,7 @@ function dto(root, runs, activity) {
     })};
 }
 
-function createWebuiRouter({repository, orchestrator, checker, logger, importLegacy, scraperTests}) {
+function createWebuiRouter({repository, orchestrator, checker, logger, importLegacy}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.post('/imports/legacy-follows', (req, res, next) => {
@@ -108,25 +108,6 @@ function createWebuiRouter({repository, orchestrator, checker, logger, importLeg
     }
   });
   router.use(express.json({limit: '32kb'}));
-  router.get('/scraper-tests', (req, res) => res.json(scraperTests?.status() ?? {
-    configured: false, geminiConfigured: false, running: false, results: []
-  }));
-  router.post('/scraper-tests', (req, res) => {
-    if (!mutationAllowed(req, res)) return;
-    const status = scraperTests?.start() ?? 'unconfigured';
-    if (status === 'busy') return res.status(409).json({error: 'scraper_test_busy'});
-    if (status === 'unconfigured') return res.status(503).json({error: 'scraper_tests_unconfigured'});
-    return res.status(202).json(scraperTests.status());
-  });
-  router.post('/scraper-tests/:siteId/gemini', async (req, res, next) => {
-    if (!mutationAllowed(req, res)) return;
-    try {
-      const result = await scraperTests?.propose(req.params.siteId) ?? {status: 'unconfigured'};
-      if (result.status === 'ok') return res.json({suggestion: result.suggestion});
-      const status = {unconfigured: 503, busy: 409, no_parser_evidence: 422, upstream_error: 502}[result.status];
-      return res.status(status).json({error: result.status});
-    } catch (error) { return next(error); }
-  });
   router.get('/logs', (req, res) => res.json({level: logger.level(), entries: logger.list()}));
   router.get('/log-level', (req, res) => res.json({level: logger.level()}));
   router.patch('/log-level', (req, res) => {

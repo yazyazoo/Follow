@@ -46,9 +46,6 @@ Il prefisso è `/webui/api`.
 | `POST /follows/{root}/check-emby` | — | `200`. `{result}`. |
 | `POST /follows/{root}/update-calendar` | — | `200`. `{result}`. |
 | `POST /follows/{root}/resume` | `{"state":"active"}` oppure `{"state":"waiting_emby"}` | `200`. `{result}`. |
-| `GET /scraper-tests` | — | `200`. Stato del test manuale e ultimi esiti per sito. |
-| `POST /scraper-tests` | — | `202`. Avvia il test manuale dei campioni configurati. `409` se occupato, `503` se mancano i campioni. |
-| `POST /scraper-tests/{siteId}/gemini` | — | `200`. Restituisce una proposta per un esito di parsing con evidenze. `422` se mancano le evidenze, `503` se Gemini non è configurato. |
 | `GET /logs` | — | `200`. `{level,entries}`. Il servizio oscura le credenziali nei log. |
 | `GET /log-level` | — | `200`. `{level}`. |
 | `PATCH /log-level` | `{"level":"debug"}` | `200`. `{level}`. Valori `error`, `warn`, `info`, `debug`. Vale per il processo in esecuzione. |
