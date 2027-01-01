@@ -143,6 +143,8 @@ function loadConfig(env = process.env) {
       launchTimeoutMs: integer(env, 'FOLLOW_BROWSER_LAUNCH_TIMEOUT_MS'),
       actionTimeoutMs: integer(env, 'FOLLOW_BROWSER_ACTION_TIMEOUT_MS'),
       navigationTimeoutMs: integer(env, 'FOLLOW_BROWSER_NAVIGATION_TIMEOUT_MS'),
+      loginTimeoutMs: env.FOLLOW_BROWSER_LOGIN_TIMEOUT_MS === undefined ? 60_000
+        : integer(env, 'FOLLOW_BROWSER_LOGIN_TIMEOUT_MS', {max: 2_147_483_647}),
       privateLibrariesTimeoutMs: integer(env, 'FOLLOW_PRIVATE_LIBRARIES_TIMEOUT_MS'),
       attempts: integer(env, 'FOLLOW_LANDING_ATTEMPTS'),
       attemptTimeoutMs: integer(env, 'FOLLOW_LANDING_ATTEMPT_TIMEOUT_MS'),

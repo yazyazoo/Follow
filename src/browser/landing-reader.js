@@ -75,11 +75,27 @@ function diagnostic(error) {
   return result;
 }
 
+async function withReadTimeout(operation, timeoutMs, code, message = code) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new ReaderFailure(code);
+      error.message = message;
+      reject(error);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([operation(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function createLandingReader(options) {
   const withSession = options.sessionManager || createSessionManager(options);
   const sites = options.sites;
   const accounts = options.accounts || loadCredentials(options.credentialsFile);
-  const {attempts, attemptTimeoutMs, http502RetryDelayMs, logger} = options;
+  const {attempts, attemptTimeoutMs, loginTimeoutMs = attemptTimeoutMs, http502RetryDelayMs, logger} = options;
 
   function prepare(input, probing) {
     const adapter = sites.get(input.siteId);
@@ -143,9 +159,10 @@ function createLandingReader(options) {
             if (await page.evaluate(hasChallenge, true)) throw new ReaderFailure('landing_challenge');
             checkResponse(response);
           }
-          const operation = async () => {
-            stage = 'login';
-            await request.adapter.login(page, request.account, request.article.origin, false);
+          stage = 'login';
+          await withReadTimeout(() => request.adapter.login(page, request.account, request.article.origin, false, loginTimeoutMs),
+            loginTimeoutMs, 'landing_temporarily_unavailable', 'Timeout del login dopo ' + loginTimeoutMs + ' ms.');
+          return await withReadTimeout(async () => {
             await navigate(request.article, 'article_navigation');
             stage = 'article_parsing';
             const root = await request.adapter.readArticle(page, request.selection);
@@ -167,19 +184,7 @@ function createLandingReader(options) {
             const found = await readLinks(page.locator('body'));
             if (!found.length) throw new ReaderFailure('collector_no_archives');
             return {links: found, landingUrl: collector.href, landingChanged: collector.href !== request.target.href};
-          };
-          let timer;
-          try {
-            return await Promise.race([operation(), new Promise((resolve, reject) => {
-              timer = setTimeout(() => {
-                const error = new ReaderFailure('article_read_timeout');
-                error.followStage = stage;
-                reject(error);
-              }, attemptTimeoutMs);
-            })]);
-          } finally {
-            clearTimeout(timer);
-          }
+          }, attemptTimeoutMs, 'article_read_timeout');
         } catch (error) {
           reportFailure(error);
           throw error;

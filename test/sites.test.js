@@ -28,6 +28,32 @@ test('Foresta validates the login response before reusing a saved session', asyn
     {code: 'landing_temporarily_unavailable', httpStatus: 503});
 });
 
+test('all site adapters pass the login budget to navigation and the remaining time to sign-in confirmation', async () => {
+  const {adapters} = require('../src/sites/registry');
+  for (const [siteId, adapter] of adapters) {
+    const [origin] = adapter.origins;
+    const account = {origins: [origin], login: {identifier: 'fixture', password: 'fixture'}};
+    let wait = false;
+    const page = {
+      async goto(url, {timeout}) {
+        assert.equal(new URL(url).origin, origin, siteId);
+        assert.equal(timeout, 60_000, siteId);
+        return {ok: () => true, status: () => 200};
+      },
+      url: () => origin + '/',
+      async evaluate(fn) { return fn.name === 'submitLogin' ? origin + '/login' : false; },
+      on() {},
+      off() {},
+      async waitForFunction(_fn, _arg, {timeout}) {
+        assert.ok(timeout > 0 && timeout <= 60_000, siteId);
+        wait = true;
+      }
+    };
+    await adapter.login(page, account, origin, false, 60_000);
+    assert.ok(wait, siteId);
+  }
+});
+
 test('credentials require schema, enabled compatible status, allowed origin and complete login', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'follow-sites-'));
   t.after(() => rm(dir, {recursive: true, force: true}));

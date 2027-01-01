@@ -178,6 +178,61 @@ test('reader reports attempts actually made and the failing stage', async () => 
   assert.equal(failure.context.stage, 'login');
 });
 
+test('a slow login gets sixty seconds and reading gets its own unchanged budget', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const browserPage = page();
+  const goto = browserPage.goto;
+  browserPage.goto = async (url, opts) => {
+    assert.deepEqual(opts, {waitUntil: 'domcontentloaded'});
+    return goto(url);
+  };
+  const setup = options({attempts: 1, loginTimeoutMs: 60_000,
+    sessionManager: async (_site, _account, action) => action(browserPage)});
+  const adapter = setup.value.sites.get('fixture');
+  const loginStarted = Promise.withResolvers();
+  const loginFinished = Promise.withResolvers();
+  const parsingStarted = Promise.withResolvers();
+  adapter.login = async (_page, _account, _origin, _freshLogin, timeout) => {
+    loginStarted.resolve(timeout);
+    await loginFinished.promise;
+  };
+  adapter.readArticle = async () => {
+    parsingStarted.resolve();
+    return new Promise(() => {});
+  };
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  const pending = createLandingReader(setup.value).readLanding(input);
+  assert.equal(await loginStarted.promise, 60_000);
+  t.mock.timers.tick(59_000);
+  loginFinished.resolve();
+  await parsingStarted.promise;
+  t.mock.timers.tick(100);
+  const result = await pending;
+  assert.equal(result.diagnostic.stage, 'article_parsing');
+  assert.equal(result.code, 'article_read_timeout');
+});
+
+test('an expired login remains a retryable login failure without reading the article', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const setup = options({attempts: 1, loginTimeoutMs: 60_000,
+    sessionManager: async (_site, _account, action) => action(page())});
+  const adapter = setup.value.sites.get('fixture');
+  const loginStarted = Promise.withResolvers();
+  adapter.login = async () => {
+    loginStarted.resolve();
+    return new Promise(() => {});
+  };
+  adapter.readArticle = async () => assert.fail('Lettura avviata senza login completato');
+  const {createLandingReader} = require('../src/browser/landing-reader');
+  const pending = createLandingReader(setup.value).readLanding(input);
+  await loginStarted.promise;
+  t.mock.timers.tick(60_000);
+  const result = await pending;
+  assert.equal(result.code, 'landing_temporarily_unavailable');
+  assert.equal(result.diagnostic.stage, 'login');
+  assert.match(result.diagnostic.message, /60000/);
+});
+
 test('reader unlocks the selected direct article before reading archives', async () => {
   let unlocked = false;
   const setup = options({attempts: 1,

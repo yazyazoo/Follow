@@ -32,7 +32,7 @@ function buildRuntime(config = loadConfig()) {
     executablePath: config.browser.executablePath, runtimeDir: config.browser.runtimeDir,
     profileDir: config.browser.profileDir, launchTimeoutMs: config.browser.launchTimeoutMs,
     actionTimeoutMs: config.browser.actionTimeoutMs,
-    navigationTimeoutMs: config.browser.navigationTimeoutMs,
+    navigationTimeoutMs: config.browser.navigationTimeoutMs, loginTimeoutMs: config.browser.loginTimeoutMs,
     environment: browserEnvironment({runtimeDir: config.browser.runtimeDir, arch: process.arch,
       baseEnv: config.browser.environment}), logger});
   const taskflow = new TaskflowClient({baseUrl: config.taskflow.baseUrl,

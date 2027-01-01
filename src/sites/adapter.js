@@ -69,8 +69,9 @@ async function carriesSubmittedLogin(request, {identifier, password}) {
   return false;
 }
 
-async function login(page, account, origin, freshLogin, loginPath = '/', loggedInCheck = loggedIn) {
-  const response = await page.goto(new URL(loginPath, origin + '/').href, {waitUntil: 'domcontentloaded'});
+async function login(page, account, origin, freshLogin, loginPath = '/', loggedInCheck = loggedIn, timeoutMs) {
+  const startedAt = performance.now();
+  const response = await page.goto(new URL(loginPath, origin + '/').href, {waitUntil: 'domcontentloaded', timeout: timeoutMs});
   if (!account.origins.includes(new URL(page.url()).origin)
     || await page.evaluate(hasChallenge)) throw new ReaderFailure('login_required');
   checkResponse(response, 'login_required');
@@ -107,7 +108,8 @@ async function login(page, account, origin, freshLogin, loginPath = '/', loggedI
     });
     if (!action) throw new ReaderFailure('login_required');
     let waitError;
-    try { await page.waitForFunction(loggedInCheck); } catch (error) { waitError = error; }
+    const remaining = timeoutMs === undefined ? undefined : Math.max(1, Math.floor(timeoutMs - (performance.now() - startedAt)));
+    try { await page.waitForFunction(loggedInCheck, undefined, {timeout: remaining}); } catch (error) { waitError = error; }
     const statuses = [documentFailure, failedPosts.get(action), ...await Promise.all(alternateResponses)];
     if (statuses.some(status => status === 401 || status === 403)) throw new ReaderFailure('login_rejected');
     if (!account.origins.includes(new URL(page.url()).origin) || await page.evaluate(hasChallenge)) {
@@ -227,7 +229,7 @@ function siteAdapter({siteId, origins, bodySelector, selectArticle,
   }
 
   return {siteId, origins, bodySelector, lockSelector,
-    login: (page, account, origin, freshLogin) => login(page, account, origin, freshLogin, loginPath, loggedInCheck),
+    login: (page, account, origin, freshLogin, timeoutMs) => login(page, account, origin, freshLogin, loginPath, loggedInCheck, timeoutMs),
     async readCollectorUrl(page, selection, type) {
       const root = await select(page, selection);
       if (!root || await root.count() !== 1) return null;
