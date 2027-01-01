@@ -48,11 +48,17 @@ test('WebUI runs one protected scraper test and sends only confirmed parser evid
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const base = 'http://127.0.0.1:' + server.address().port + '/webui/api/scraper-tests';
+  const webui = 'http://127.0.0.1:' + server.address().port + '/webui/api';
+  const base = webui + '/scraper-tests';
   const auth = {authorization: 'Basic ' + Buffer.from('operator:web-token').toString('base64')};
   const headers = {...auth, 'x-requested-with': 'XMLHttpRequest'};
   const post = (suffix = '', requestHeaders = headers) => fetch(base + suffix, {method: 'POST', headers: requestHeaders});
   assert.equal((await fetch(base)).status, 401);
+  assert.equal((await fetch(webui + '/scraper-tests.js')).status, 401);
+  const script = await fetch(webui + '/scraper-tests.js', {headers: auth});
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /javascript/);
+  assert.match(await script.text(), /open-scraper-tests/);
   assert.equal((await post('', auth)).status, 403);
   assert.equal((await post()).status, 202);
   assert.equal((await post()).status, 409);

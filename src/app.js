@@ -13,6 +13,9 @@ function createApp({config, repository, orchestrator, checker, notify, logger, i
     maintenance: config.server.maintenance, repository, orchestrator, notify}));
   app.use(basicAuth(config.server));
   app.use('/webui/api/calendar', express.static(path.join(path.dirname(require.resolve('flatpickr/package.json')), 'dist')));
+  app.get('/webui/api/scraper-tests.js', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'scraper-tests.js'));
+  });
   app.use('/webui/api', operationalAccess(config.server.maintenance),
     createWebuiRouter({repository, orchestrator, checker, logger, importLegacy, scraperTests}));
   app.use(express.static(path.join(__dirname, '..', 'public')));
