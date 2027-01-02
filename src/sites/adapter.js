@@ -237,7 +237,8 @@ function siteAdapter({siteId, origins, bodySelector, selectArticle,
     },
     async readArticle(page, selection, {allowThanks = true} = {}) {
     let root = await select(page, selection);
-    if (!root || !allowThanks || thanksEndpoint === null || (await readLinks(root, lockSelector)).length) return root;
+    if (!root || !allowThanks || thanksEndpoint === null || await root.count() !== 1
+      || (await readLinks(root, lockSelector)).length) return root;
     if (!lockSelector || !await root.evaluate(hasLockedLinks, lockSelector)) return root;
     const thanked = sendThanks
       ? await sendThanks(page, selection, root)
